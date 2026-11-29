@@ -93,7 +93,7 @@ object Updates {
         checker = UpdateCheck(
             scope = scope,
             lastSuccess = { prefs.getLong("checked_at", 0) },
-            read = { withContext(Dispatchers.IO) { read(VERSION_URL) } },
+            read = { withContext(Dispatchers.IO) { readLatest() } },
             save = { latest, checkedAt ->
                 prefs.edit { putString("latest", latest); putLong("checked_at", checkedAt) }
                 available = latest.takeIf { newer(it, current) }
@@ -160,11 +160,23 @@ object Updates {
     /** Whether version [a] comes after [b] ("1.10" after "1.9", "2.21-flick.2" after "2.21-flick.1"; AerialVersion). */
     fun newer(a: String, b: String): Boolean = AerialVersion.newer(a, b)
 
-    private fun read(url: String): String {
+    /**
+     * The latest version: the release's version.txt, else the tag GitHub's API gives (see
+     * ReleaseSource.LATEST_API) when the release files' host cannot be reached.
+     */
+    private fun readLatest(): String = try {
+        read(VERSION_URL)
+    } catch (e: java.io.IOException) {
+        Log.i(TAG, "version.txt unreachable (${e.javaClass.simpleName}); asking GitHub's API")
+        ReleaseSource.versionFromApi(read(ReleaseSource.LATEST_API, accept = "application/vnd.github+json")) ?: throw e
+    }
+
+    private fun read(url: String, accept: String? = null): String {
         val c = URL(url).openConnection() as HttpURLConnection
         LegacyUpdateTls.configure(appContext, c)
         c.connectTimeout = 8_000
         c.readTimeout = 10_000
+        accept?.let { c.setRequestProperty("Accept", it) }
         return try {
             c.inputStream.use { it.readBytes().decodeToString() }
         } finally {

@@ -17,6 +17,19 @@ object ReleaseSource {
     const val VERSION_URL = DOWNLOAD + "version.txt"
     const val NOTES_URL = DOWNLOAD + "notes.json"
 
+    /**
+     * The latest release as GitHub's API describes it, for its tag ([versionFromApi]) when
+     * [VERSION_URL] cannot be read: release files are served from another host
+     * (release-assets.githubusercontent.com), which some networks cannot reach although they
+     * reach github.com.
+     */
+    const val LATEST_API = "https://api.github.com/repos/$REPO/releases/latest"
+
+    /** The version a [LATEST_API] answer names ("v2.21-flick.3" → "2.21-flick.3"), or null. */
+    fun versionFromApi(json: String): String? =
+        runCatching { org.json.JSONObject(json).optString("tag_name") }.getOrNull()
+            ?.trim()?.removePrefix("v")?.takeIf { it.isNotEmpty() && AerialVersion.valid(it) }
+
     /** The release file for [flavor] ("standard", "guard"). */
     fun apkName(flavor: String) = "aerial-$flavor.apk"
 
