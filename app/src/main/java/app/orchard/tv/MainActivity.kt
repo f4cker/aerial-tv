@@ -328,6 +328,7 @@ class MainActivity : ComponentActivity() {
                     vm = vm,
                     onLaunch = ::launch,
                     onOpen = ::open,
+                    onOpenShelf = ::openShelf,
                     onAppInfo = { open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", it, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) },
                     onUninstall = { open(Intent(Intent.ACTION_DELETE, Uri.fromParts("package", it, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) },
                     // Posted so the key-up of the Back press that started it does not end it at once.
@@ -1269,6 +1270,21 @@ class MainActivity : ComponentActivity() {
     private fun allowInputThroughHome(intent: Intent) {
         val pkg = intent.component?.packageName ?: return
         if (pkg != packageName && isHomeApp(pkg)) HomeGuardService.allowStockLauncher(this)
+    }
+
+    /**
+     * A top shelf card's activity (ShelfLaunch made the intent: explicit, of the card's own app).
+     * Not through [open]: none of its fallbacks (inputs, vendor pages) applies to another app's
+     * card, so a card that cannot open opens nothing else, and says so.
+     */
+    private fun openShelf(intent: Intent) {
+        if (Restricted.active) return
+        try {
+            startActivity(intent)
+        } catch (e: Exception) {
+            DiagLog.i("top shelf: ${intent.component?.flattenToShortString()} did not open: ${e.javaClass.simpleName}")
+            Toast.makeText(this, R.string.unavailable, Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun open(intent: Intent) {

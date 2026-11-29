@@ -397,7 +397,7 @@ private fun MainPage(
         // The top shelf on or off, in place: the one choice worth a quick switch (guests, a plain
         // Home for a while); its style is set once, in Personalize. Not in Kids and Elders mode,
         // which shows none.
-        if (TopShelf.sections.isNotEmpty() && !Restricted.active) {
+        if (TopShelf.sources.isNotEmpty() && !Restricted.active) {
             MenuRow(
                 Glyph.Switches,
                 stringResource(R.string.top_shelf),

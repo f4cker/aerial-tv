@@ -2,7 +2,10 @@ package app.orchard.tv.ui.home
 
 import android.content.Intent
 import android.view.KeyEvent as NativeKeyEvent
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -142,8 +145,9 @@ internal fun ShelfTabs(
  * draws no wallpaper under it (HomeScreen): still one full-screen draw a frame.
  */
 @Composable
-internal fun PosterBackdrop(image: ImageBitmap?, alpha: () -> Float) {
-    Dissolve(image, durationMs = 600, easing = Motion.EaseOut, modifier = Modifier.fillMaxSize(), label = "poster") { bmp ->
+internal fun PosterBackdrop(image: ImageBitmap?, fades: Boolean, alpha: () -> Float) {
+    // Without [fades] (a low-end TV) the new picture replaces the old in one frame.
+    Dissolve(image, durationMs = if (fades) 600 else 0, easing = Motion.EaseOut, modifier = Modifier.fillMaxSize(), label = "poster") { bmp ->
         if (bmp != null) Canvas(
             Modifier.fillMaxSize().graphicsLayer {
                 this.alpha = alpha()
@@ -178,6 +182,8 @@ internal fun PosterFront(
     tabs: @Composable () -> Unit,
     onFocused: () -> Unit,
     onStep: (Int) -> Unit,
+    /** Cross-fade from one title to the next; not on a low-end TV. */
+    fades: Boolean,
     onOpen: (Intent) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -188,7 +194,13 @@ internal fun PosterFront(
     Column(modifier.width(480.dp)) {
         tabs()
         Spacer(Modifier.height(if (compact) 8.dp else 16.dp))
-        Crossfade(item, animationSpec = tween(400, easing = Motion.EaseOut), label = "poster-text") { it ->
+        AnimatedContent(
+            targetState = item,
+            transitionSpec = { fadeIn(tween(if (fades) 400 else 0, easing = Motion.EaseOut)) togetherWith fadeOut(tween(if (fades) 400 else 0, easing = Motion.EaseOut)) },
+            // The same title refreshed (its progress, its subtitle) is not a new one.
+            contentKey = { it.key },
+            label = "poster-text",
+        ) { it ->
             val logo by produceState<ImageBitmap?>(null, it.key, it.logoUri) {
                 value = with(density) { ShelfPictures.logo(context, section.source, it, logoW.roundToPx(), logoH.roundToPx()) }
             }

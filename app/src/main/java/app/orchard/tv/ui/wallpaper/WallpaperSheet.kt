@@ -258,7 +258,7 @@ fun WallpaperSheet(
                         AerialSettings.showAllNames, AerialSettings::chooseShowAllNames,
                     )
                     // Only once some app offers a top shelf (shelf/TopShelf).
-                    if (TopShelf.sections.isNotEmpty()) {
+                    if (TopShelf.sources.isNotEmpty()) {
                         Choices(
                             R.string.top_shelf, stringResource(R.string.top_shelf_hint), note,
                             listOf(true to R.string.top_shelf_follow, false to R.string.st_off),

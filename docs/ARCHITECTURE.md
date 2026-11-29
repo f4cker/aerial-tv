@@ -135,7 +135,13 @@ site/update/                        电视升级页二维码打开的页面：�
 - **卡片行**：卡片就是 `AppTile`（同样的放大、白框、阴影、连续圆角，名字常显略暗，加副标题和底部进度条），图在 IO 线程解码，圆角面由 `TileFaces.prepareAt` 在后台做好才显示。左右在卡片间移动，两端 `Cancel`（同 #211），整排随焦点横向滚动。
 - **焦点**：第一排磁贴上键到 shelf（海报的「打开」或上次的卡片）；shelf 下键回到上来时的磁贴，Back 也回第一排（不启动屏保），Menu 打开控制中心。状态按钮是从 shelf 上来的时，下/左/右回到 shelf（同 #703 #1215 的做法）。浮层关闭后焦点回到 shelf。
 - **大时钟让位**：shelf 占的是大时钟的位置，显示 shelf 时大时钟淡出，时间进状态按钮（同进网格时，不会同时出现两个时间）；小时钟不冲突，不动。进屏保、进网格时 shelf 淡出。
-- **安全**：图片只读 `content://<同一 authority>/…`，不替别的 App 借用 Aerial 的读权限；点开时 `Intent.parseUri` 后要求 `component.packageName` 等于提供方包名，清掉 selector、clipData 和 grant URI 权限 flag，否则不打开（`ShelfLaunch`，有单测）。儿童与长辈模式下不显示。
+- **安全**（2026-11-29 审查后）：
+  - authority 必须是 `[A-Za-z0-9._-]+`（声明多个时每个都要符合，取第一个），URI 一律用 `Uri.Builder` 拼，查询前 `resolveContentProvider(authority)` 的包名必须是提供方自己（`ShelfAuthority`）。图片只读同一 authority 下的 URI，不替别的 App 借用 Aerial 的读权限。
+  - 点开不沿用提供方的 Intent：`ShelfLaunch` 按校验过的 component（必须是提供方包内）新建显式 Intent，只允许 action MAIN（可带 LAUNCHER 类别），不带 data / clipData / selector，extras 只复制 String（≤512 字）/Int/Long/Boolean、最多 16 个，flags 只留 NEW_TASK 和 RESET_TASK_IF_NEEDED。由 `MainActivity.openShelf` 单独启动，不走 `open` 的信号源 / 厂商页回退，打不开只提示。儿童与长辈模式下不显示。
+  - 预算（`ShelfLimits`）：分区最多 8 个，每个游标最多读 50 行、取 12 条，标题 120 / 副标题 200 / 简介 600 字截断，intent_uri 和图片 URI 超过 2048 字整条（或该字段）丢弃；图片文件超过 12 MB 不读，同一份字节先取尺寸再解码，按目标尺寸取 inSampleSize 且解码后像素不超过目标的 4 倍，中间位图用完就回收。
+  - 每个提供方单独读：后台最多 4 个并发，每次读取（含图片）6 秒没答复就放弃并取消查询，同一个提供方上一次没读完不会再叠一次；变化通知按 authority 各自合并 400 ms、只重读那一个。只有显示 Top Shelf 的首页在时才读取和注册观察者（`TopShelf.start/stop`，关闭功能或首页退出即注销）；关闭时仍会发现提供方，好让设置项留着。卡片的图只在卡片行显示那个分区时读，随卡片行释放；海报图 `ShelfPictures` 最多 3 张，低内存时清掉。
+- **刷新不打断焦点**：卡片按提供方的 key 建节点和 FocusRequester，刷新时节点保留、图换上；聚焦的那张被删掉时焦点移到原位置上的那张（`ShelfChoice.selected`）。海报的背景、文字和「打开」都由同一个条目（按 key）驱动：图读好之前或那条被删掉时不画它的背景。
+- **低端设备**：`AerialSettings.lite`（效果：流畅，或自动判为低端）时 shelf 进出和海报换图都直接切换，不交叉淡化；海报完全盖住时壁纸层不画。
 - **验证**：Android TV 模拟器（API 34，1080p）+ 带 provider 的 Flick；还没在真电视上测帧耗时。
 
 ## 磁贴图（TileArt）

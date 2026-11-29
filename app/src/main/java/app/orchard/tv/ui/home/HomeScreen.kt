@@ -294,6 +294,8 @@ fun HomeScreen(
     vm: HomeViewModel,
     onLaunch: (AppEntry, Rect?) -> Unit,
     onOpen: (Intent) -> Unit,
+    /** Opens a top shelf card's activity (ShelfLaunch), and nothing else if it cannot. */
+    onOpenShelf: (Intent) -> Unit,
     onAppInfo: (String) -> Unit,
     onUninstall: (String) -> Unit,
     onStartScreensaver: () -> Unit,
@@ -340,42 +342,65 @@ fun HomeScreen(
     val shelfItems = shelfSection?.let { TopShelf.items[it.key] }.orEmpty()
     val shelfTabs = ShelfChoice.sectionsOf(shelfSection?.source?.pkg, TopShelf.sections, TopShelf.items)
     val posterStyle = AerialSettings.topShelfStyle == ShelfStyle.Poster
-    val shelfRequesters = remember { HashMap<Int, FocusRequester>() }
-    fun shelfRequester(index: Int) = shelfRequesters.getOrPut(index) { FocusRequester() }
+    // Cards by the source's own keys, so focus stays on a card through a refresh.
+    val shelfRequesters = remember { HashMap<String, FocusRequester>() }
+    fun shelfRequester(key: String) = shelfRequesters.getOrPut(key) { FocusRequester() }
+    val posterRequester = remember { FocusRequester() }
     val tabRequesters = remember { HashMap<String, FocusRequester>() }
     fun tabRequester(s: ShelfSection) = tabRequesters.getOrPut(s.key) { FocusRequester() }
+    // Read and watch the sources only while this Home shows top shelves.
+    DisposableEffect(AerialSettings.topShelf) {
+        val on = AerialSettings.topShelf
+        if (on) TopShelf.start(appContext)
+        onDispose { if (on) TopShelf.stop() }
+    }
     // Focus is on the shelf (or went up to the pill from it): Down, Back and an overlay closing come back here.
     var onShelf by remember { mutableStateOf(false) }
-    // The card focused, or the title the poster shows.
-    var shelfIndex by remember { mutableIntStateOf(0) }
-    LaunchedEffect(shelfSection?.key) { shelfIndex = 0 }
+    // The card focused, or the title the poster shows, by key; where it was, for when it goes.
+    // Anew with each section, in the same frame: the first of it until another is chosen.
+    var shelfKey by remember(shelfSection?.key) { mutableStateOf<String?>(null) }
+    var shelfAt by remember(shelfSection?.key) { mutableIntStateOf(0) }
+    // Focus on the section tabs rather than on a card or the poster.
+    var onTabs by remember { mutableStateOf(false) }
+    val shelfItem = ShelfChoice.selected(shelfItems, shelfKey, shelfAt)
+    fun selectShelf(item: ShelfItem, items: List<ShelfItem>) {
+        shelfKey = item.key
+        shelfAt = items.indexOfFirst { it.key == item.key }.coerceAtLeast(0)
+    }
     /** Where focus goes on the shelf: the poster's Open button, or the card last focused. */
-    fun shelfContent(): FocusRequester = shelfRequester(if (posterStyle) 0 else shelfIndex.coerceIn(0, (shelfItems.size - 1).coerceAtLeast(0)))
+    fun shelfContent(): FocusRequester = if (posterStyle) posterRequester else shelfItem?.key?.let(::shelfRequester) ?: pillRequester
     /** Up from the shelf: its tabs, where it has more than one section, else the pill. */
     fun shelfUp(): FocusRequester = shelfSection?.takeIf { shelfTabs.size > 1 }?.let(::tabRequester) ?: pillRequester
+    // On a low-end TV (Effects: Lite) the shelf and its pictures change at once: a cross-fade draws
+    // two full-screen pictures a frame.
+    val shelfFades = !reduced && !AerialSettings.lite
 
-    // The poster's picture: read in the background (ShelfPictures), the next one read ahead. The
-    // poster comes in once the first is read (or could not be), never half-made.
-    var posterImage by remember { mutableStateOf<ImageBitmap?>(null) }
+    // The poster's title and its picture go together: the background, the text and Open are all of
+    // the one item whose picture was read last (ShelfPictures, in the background; the next read
+    // ahead). Until then, or once that item is gone, nothing of it is drawn: the text shows the
+    // item selected over the wallpaper.
+    var posterShown by remember { mutableStateOf<Pair<String, ImageBitmap?>?>(null) }
     var posterRead by remember { mutableStateOf(false) }
-    val posterItem = if (posterStyle) shelfItems.getOrNull(shelfIndex) else null
-    LaunchedEffect(shelfSection?.key, posterItem) {
+    val posterItem = if (posterStyle) shelfItem else null
+    LaunchedEffect(shelfSection?.key, posterItem?.key, posterItem?.backdropUri, posterItem?.imageUri) {
         val section = shelfSection ?: return@LaunchedEffect
         val item = posterItem ?: return@LaunchedEffect
-        posterImage = ShelfPictures.backdrop(appContext, section.source, item, Wallpapers.screenW, Wallpapers.screenH)
+        val image = ShelfPictures.backdrop(appContext, section.source, item, Wallpapers.screenW, Wallpapers.screenH)
+        posterShown = item.key to image
         posterRead = true
-        shelfItems.getOrNull((shelfIndex + 1) % shelfItems.size)?.takeIf { it !== item }
+        val at = shelfItems.indexOfFirst { it.key == item.key }
+        shelfItems.getOrNull((at + 1) % shelfItems.size)?.takeIf { it.key != item.key }
             ?.let { ShelfPictures.backdrop(appContext, section.source, it, Wallpapers.screenW, Wallpapers.screenH) }
     }
     val shelfIn = animateFloatAsState(
         if (shelfSection != null && (!posterStyle || posterRead)) 1f else 0f,
-        if (reduced) snap() else tween(if (posterStyle) 450 else 300, easing = Motion.EaseOut), label = "shelf-in",
+        if (!shelfFades) snap() else tween(if (posterStyle) 450 else 300, easing = Motion.EaseOut), label = "shelf-in",
     )
     val shelfShown by remember { derivedStateOf { shelfIn.value > 0.01f } }
     // Gone and faded: its pictures go too (a full-screen bitmap each).
     LaunchedEffect(shelfSection == null, shelfShown) {
         if (shelfSection == null && !shelfShown) {
-            posterImage = null
+            posterShown = null
             posterRead = false
             ShelfPictures.clear()
         }
@@ -385,6 +410,19 @@ fun HomeScreen(
     if (shelfSection != null && shelfItems.isNotEmpty()) lastShelf[0] = Triple(shelfSection, shelfItems, shelfTabs)
     val drawnShelf = if (shelfSection != null || shelfShown) lastShelf[0] else null
     val shelfFocusable = shelfSection != null && gridEnabled && shelfShown
+    // What the poster draws: its item while still there, and that item's picture.
+    val drawnPoster = drawnShelf?.second?.let { items -> posterShown?.let { (key, image) -> items.firstOrNull { it.key == key }?.let { it to image } } }
+    val posterImage = drawnPoster?.second
+    // A card focused that went in a refresh: focus to the one now in its place.
+    LaunchedEffect(shelfItems.map { it.key }) {
+        if (!onShelf || onTabs || pillFocused || posterStyle || shelfSection == null) return@LaunchedEffect
+        val item = shelfItem ?: return@LaunchedEffect
+        if (item.key != shelfKey) {
+            selectShelf(item, shelfItems)
+            withFrameNanos { }
+            runCatching { shelfRequester(item.key).requestFocus() }
+        }
+    }
     // Browsing the poster with Left and Right stops it turning by itself, until it goes.
     var posterManual by remember { mutableStateOf(false) }
     LaunchedEffect(shelfSection?.source?.pkg) { posterManual = false }
@@ -651,10 +689,11 @@ fun HomeScreen(
         // The poster turns every 8 s while its app's tile is focused and nothing is over Home.
         val posterTurns = posterStyle && shelfSection != null && shelfShown && !onShelf && !pillFocused && gridEnabled &&
             !vm.screensaverVisible && vm.resumed && !inGrid && moving == null && shelfItems.size > 1 && !posterManual
-        LaunchedEffect(posterTurns, shelfIndex, shelfSection?.key) {
+        LaunchedEffect(posterTurns, shelfItem?.key, shelfSection?.key) {
             if (!posterTurns) return@LaunchedEffect
             delay(POSTER_TURN_MS)
-            shelfIndex = (shelfIndex + 1) % shelfItems.size
+            val at = shelfItems.indexOfFirst { it.key == shelfItem?.key }
+            selectShelf(shelfItems[(at + 1) % shelfItems.size], shelfItems)
         }
         // How much of the poster shows: in with the shelf, out as the grid comes up or the screensaver starts.
         fun posterAlpha() = shelfIn.value * (1f - (toSaver.value * 2f).coerceIn(0f, 1f)) *
@@ -848,7 +887,7 @@ fun HomeScreen(
                 gridGlass = clipGlass,
             )
             }
-            if (posterStyle && drawnShelf != null) Box(Modifier.diagLayer("shelf")) { PosterBackdrop(posterImage) { posterAlpha() } }
+            if (posterStyle && drawnShelf != null) Box(Modifier.diagLayer("shelf")) { PosterBackdrop(posterImage, shelfFades) { posterAlpha() } }
 
             // Before Android 7 there is no picture of Home under Control Center (issue #466), so the
             // GPU draws every tile again under the panel each frame. Lite there once let the clock and
@@ -909,33 +948,39 @@ fun HomeScreen(
                             onFocused = { tab ->
                                 AerialSettings.chooseShelfSection(tab.source.pkg, tab.id)
                                 onShelf = true
+                                onTabs = true
                                 pillFocused = false
                             },
                         )
                     }
                     if (posterStyle) {
                         val bottom = metrics.topRowY - if (plate != null) PlatePadV + 18.dp else 24.dp
-                        val index = shelfIndex.coerceIn(0, items.lastIndex)
+                        // The item whose picture shows; before it is read (or once it went), the one selected.
+                        val item = drawnPoster?.first ?: ShelfChoice.selected(items, shelfKey, shelfAt) ?: items.first()
+                        val index = items.indexOfFirst { it.key == item.key }.coerceAtLeast(0)
                         PosterFront(
                             section = section,
-                            item = items[index],
+                            item = item,
                             index = index,
                             count = items.size,
                             compact = posterCompact(bottom),
                             enabled = enabled,
-                            requester = shelfRequester(0),
+                            requester = posterRequester,
                             up = ::shelfUp,
                             down = { focusedKey?.let(::requester) },
                             tabs = header,
                             onFocused = {
                                 onShelf = true
+                                onTabs = false
                                 pillFocused = false
                             },
                             onStep = { step ->
                                 posterManual = true
-                                shelfIndex = (index + step + items.size) % items.size
+                                val at = items.indexOfFirst { it.key == (shelfItem?.key ?: item.key) }.coerceAtLeast(0)
+                                selectShelf(items[(at + step + items.size) % items.size], items)
                             },
-                            onOpen = onOpen,
+                            fades = shelfFades,
+                            onOpen = onOpenShelf,
                             modifier = Modifier
                                 .diagLayer("shelf")
                                 .align(Alignment.BottomStart)
@@ -960,13 +1005,14 @@ fun HomeScreen(
                             up = ::shelfUp,
                             alpha = { posterAlpha() },
                             header = header,
-                            onFocused = { i ->
-                                shelfIndex = i
+                            onFocused = { item ->
+                                selectShelf(item, items)
                                 onShelf = true
+                                onTabs = false
                                 pillFocused = false
                             },
-                            focusedIndex = shelfIndex,
-                            onOpen = onOpen,
+                            focusedIndex = items.indexOfFirst { it.key == shelfKey }.coerceAtLeast(0),
+                            onOpen = onOpenShelf,
                             modifier = Modifier.diagLayer("shelf").offset { IntOffset(0, -lift.roundToInt()) },
                         )
                     }

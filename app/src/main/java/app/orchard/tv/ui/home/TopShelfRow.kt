@@ -9,11 +9,14 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import app.orchard.tv.shelf.ShelfPictures
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Rect
@@ -30,8 +33,6 @@ import app.orchard.tv.shelf.ShelfItem
 import app.orchard.tv.shelf.ShelfLaunch
 import app.orchard.tv.shelf.ShelfSection
 import app.orchard.tv.ui.theme.LocalReducedMotion
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 /** The status pill's lower edge: the shelf's title stays under it. */
@@ -61,8 +62,12 @@ fun sectionLabel(s: ShelfSection) = "${s.source.label} · ${s.title}"
 /**
  * One section of another app's top shelf over Home's top row, as tvOS shows it: its cards in a row
  * that scrolls sideways with focus, each drawn as an app tile (AppTile: the same zoom, frame,
- * shadow and continuous corners), with its name, subtitle and progress. Shown once its cards'
- * faces are made in the background, so no frame waits for them.
+ * shadow and continuous corners), with its name, subtitle and progress.
+ *
+ * The cards are there at once and stay through a refresh, keyed by the source's keys, so focus on
+ * one is never dropped; their pictures arrive in the background (ShelfPictures.card), each shown
+ * once its faces are made there too (TileFaces.prepareAt), plain dark until then. Only this
+ * section's pictures are read, and let go with it.
  */
 @Composable
 internal fun TopShelfRow(
@@ -71,26 +76,34 @@ internal fun TopShelfRow(
     metrics: ShelfMetrics,
     margin: Dp,
     enabled: Boolean,
-    requester: (Int) -> FocusRequester,
+    requester: (String) -> FocusRequester,
     /** Where Down goes: the top row's tile Up came from. */
     down: () -> FocusRequester?,
     up: () -> FocusRequester,
     alpha: () -> Float,
     /** Over the cards: the section's tabs (ShelfTabs). */
     header: @Composable () -> Unit,
-    onFocused: (Int) -> Unit,
+    onFocused: (ShelfItem) -> Unit,
     focusedIndex: Int,
     onOpen: (Intent) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
     val reduced = LocalReducedMotion.current
-    var ready by remember(section.key, items, metrics.cardW) { mutableStateOf(false) }
+    val context = LocalContext.current
+    val images = remember(section.key, metrics.cardW) { mutableStateMapOf<String, ImageBitmap>() }
+    val latest by rememberUpdatedState(items)
     LaunchedEffect(section.key, items, metrics.cardW) {
         val w = with(density) { metrics.cardW.toPx() }
         val h = with(density) { metrics.cardH.toPx() }
-        withContext(Dispatchers.Default) { TileFaces.prepareAt(items.map { it.image ?: placeholder }.distinct(), w, h, density.density) }
-        ready = true
+        TileFaces.prepareAt(listOf(placeholder), w, h, density.density)
+        images.keys.retainAll(items.map { it.key }.toSet())
+        for (item in items) {
+            if (item.key in images) continue
+            val image = ShelfPictures.card(context, section.source, item, w.roundToInt()) ?: continue
+            TileFaces.prepareAt(listOf(image), w, h, density.density)
+            if (latest.any { it.key == item.key }) images[item.key] = image
+        }
     }
     // The cards slide sideways so the focused one stays among those that fit.
     val scrollX = remember(section.key) { Animatable(0f) }
@@ -106,21 +119,19 @@ internal fun TopShelfRow(
         },
     ) {
         Box(Modifier.padding(start = margin).offset(y = metrics.titleY - 6.dp)) { header() }
-        if (!ready) return@Box
         items.forEachIndexed { index, item ->
             key(item.key) {
-                val entry = remember(item) { cardEntry(section, item) }
+                val image = images[item.key]
+                val entry = remember(item, image) { cardEntry(section, item, image ?: placeholder) }
                 AppTile(
                     app = entry,
                     width = metrics.cardW,
                     height = metrics.cardH,
-                    focusRequester = requester(index),
+                    focusRequester = requester(item.key),
                     enabled = enabled,
                     moving = false,
-                    onFocused = { onFocused(index) },
-                    onClick = { _ ->
-                        ShelfLaunch.intent(item.intentUri, section.source.pkg)?.let(onOpen)
-                    },
+                    onFocused = { onFocused(item) },
+                    onClick = { _ -> ShelfLaunch.intent(item.intentUri, section.source.pkg)?.let(onOpen) },
                     onLongPress = { },
                     modifier = Modifier.offset {
                         IntOffset(
@@ -132,11 +143,12 @@ internal fun TopShelfRow(
                     subtitle = item.subtitle,
                     progress = item.progress,
                     focusTo = {
-                        left = if (index > 0) requester(index - 1) else FocusRequester.Cancel
-                        right = if (index < items.lastIndex) requester(index + 1) else FocusRequester.Cancel
+                        left = items.getOrNull(index - 1)?.let { requester(it.key) } ?: FocusRequester.Cancel
+                        right = items.getOrNull(index + 1)?.let { requester(it.key) } ?: FocusRequester.Cancel
                         this.up = up()
                         down()?.let { this.down = it }
                     },
+                    bakeOnDraw = false,
                 )
             }
         }
@@ -144,8 +156,7 @@ internal fun TopShelfRow(
 }
 
 /** A card as an app tile: its picture as the artwork, its title as the name. */
-private fun cardEntry(section: ShelfSection, item: ShelfItem): AppEntry {
-    val image = item.image ?: placeholder
+private fun cardEntry(section: ShelfSection, item: ShelfItem, image: ImageBitmap): AppEntry {
     return AppEntry(
         packageName = "shelf:${section.key}:${item.key}",
         label = item.title,

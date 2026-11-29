@@ -174,6 +174,11 @@ fun AppTile(
     nameAlways: Boolean = false,
     /** Where the remote goes from here, over the search's own choice (a top shelf card's neighbours). */
     focusTo: (androidx.compose.ui.focus.FocusProperties.() -> Unit)? = null,
+    /**
+     * False: a face not made yet is not made here while drawing, on the main thread; the artwork
+     * is drawn as it is until it is (a top shelf card's, made by TileFaces.prepareAt).
+     */
+    bakeOnDraw: Boolean = true,
 ) {
     val reduced = LocalReducedMotion.current
     val scope = rememberCoroutineScope()
@@ -443,7 +448,7 @@ fun AppTile(
                 // as it is, inside the layer's rounded clip: nearly the same picture, and the tiles
                 // show at once instead of waiting for the faces.
                 fun face(fw: Int, fh: Int): ImageBitmap? = TileFaces.ready(art.back, fw, fh)
-                    ?: if (TileFaces.background) null
+                    ?: if (TileFaces.background || !bakeOnDraw) null
                     else TileFaces.face(art.back, fw, fh, Corner.toPx() * fw / w, 0.5.dp.toPx() * fw / w)
                 val shape = BitmapShader(smoothMask(w, h, Corner.toPx()), Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
                     .apply { setLocalMatrix(Matrix().apply { setScale(size.width / w, size.height / h) }) }
@@ -689,11 +694,14 @@ object TileFaces {
      * Makes the faces of [backs] for tiles [w] x [h] px (not Home's own size: the top shelf's
      * cards), at rest and focused, as AppTile will draw them. Off the main thread.
      */
-    fun prepareAt(backs: List<ImageBitmap>, w: Float, h: Float, density: Float) {
+    suspend fun prepareAt(backs: List<ImageBitmap>, w: Float, h: Float, density: Float) {
         val rw = w.roundToInt()
-        for (back in backs) for ((fw, fh) in listOf(rw to h.roundToInt(), focusedPx(w) to focusedPx(h))) {
-            runCatching { face(back, fw, fh, Corner.value * density * fw / rw, 0.5f * density * fw / rw) }
+        withContext(Dispatchers.Default) {
+            for (back in backs) for ((fw, fh) in listOf(rw to h.roundToInt(), focusedPx(w) to focusedPx(h))) {
+                runCatching { face(back, fw, fh, Corner.value * density * fw / rw, 0.5f * density * fw / rw) }
+            }
         }
+        withContext(Dispatchers.Main) { version++ }
     }
 
     private const val BATCH = 5

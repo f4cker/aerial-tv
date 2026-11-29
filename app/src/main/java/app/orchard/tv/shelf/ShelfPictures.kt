@@ -8,10 +8,9 @@ import android.graphics.Paint
 import android.graphics.Shader
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 /**
  * The full-screen poster's pictures (TopShelfPoster): a title's backdrop at the screen's pixels,
@@ -45,7 +44,7 @@ object ShelfPictures {
         synchronized(backdrops) { backdrops[key] }?.let { return it }
         return lock.withLock {
             synchronized(backdrops) { backdrops[key] }?.let { return@withLock it }
-            val made = withContext(Dispatchers.IO) {
+            val made = TopShelf.bounded {
                 (ShelfDecode.cut(context, source, uri, w, h)
                     ?: item.imageUri?.takeIf { it != uri }?.let { ShelfDecode.cut(context, source, it, w, h) })
                     ?.let(::shaded)?.asImageBitmap()
@@ -60,10 +59,14 @@ object ShelfPictures {
         val uri = item.logoUri ?: return null
         val key = key(source, uri, maxW, maxH)
         synchronized(logos) { logos[key] }?.let { return it }
-        val made = withContext(Dispatchers.IO) { ShelfDecode.fit(context, source, uri, maxW, maxH)?.asImageBitmap() } ?: return null
+        val made = TopShelf.bounded { ShelfDecode.fit(context, source, uri, maxW, maxH)?.asImageBitmap() } ?: return null
         synchronized(logos) { logos[key] = made }
         return made
     }
+
+    /** A card's 16:9 picture, [w] px wide: kept by the card row while it shows, not here. */
+    suspend fun card(context: Context, source: ShelfSource, item: ShelfItem, w: Int): ImageBitmap? =
+        TopShelf.bounded { ShelfDecode.cut(context, source, item.imageUri, w, (w * 9f / 16f).roundToInt())?.asImageBitmap() }
 
     /** For the system's low-memory signals, and when no poster shows. */
     fun clear() {
