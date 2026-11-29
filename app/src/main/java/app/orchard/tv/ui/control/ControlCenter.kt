@@ -1,5 +1,6 @@
 package app.orchard.tv.ui.control
 
+import app.orchard.tv.shelf.TopShelf
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.heightIn
@@ -119,6 +120,7 @@ import app.orchard.tv.ui.theme.Palette
 import app.orchard.tv.ui.theme.Type
 import app.orchard.tv.update.ReleaseNotes
 import app.orchard.tv.update.SelfCompile
+import app.orchard.tv.update.ReleaseSource
 import app.orchard.tv.update.Updates
 import app.orchard.tv.wallpaper.PhoneServer
 import java.time.LocalDateTime
@@ -393,6 +395,17 @@ private fun MainPage(
             focusRequester = personalizeFocus,
             onClick = { vm.overlay = Overlay.Wallpaper() },
         )
+        // The top shelf on or off, in place: the one choice worth a quick switch (guests, a plain
+        // Home for a while); its style is set once, in Personalize. Not in Kids and Elders mode,
+        // which shows none.
+        if (TopShelf.sources.isNotEmpty() && !Restricted.active) {
+            MenuRow(
+                Glyph.Switches,
+                stringResource(R.string.top_shelf),
+                onClick = { AerialSettings.chooseTopShelf(!AerialSettings.topShelf) },
+                trailing = stringResource(if (AerialSettings.topShelf) R.string.top_shelf_follow else R.string.st_off),
+            )
+        }
         // What the TV opens when switched on: easy to forget, and puzzling when it happens.
         vm.bootTargetLabel()?.let { name ->
             MenuRow(
@@ -449,9 +462,9 @@ private fun UpdatePage(vm: HomeViewModel, takeFocus: Boolean) {
     val canInstall = remember { Updates.canInstall(context) }
     var qr by remember { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(Unit) {
-        val ip = PhoneServer.lanAddress(context)
-        val url = "https://aerial.qust.me/update/#v=${Updates.current}&f=${BuildConfig.FLAVOR}" + (ip?.let { "&tv=$it" } ?: "")
-        qr = withContext(Dispatchers.Default) { PhoneServer.qr(url).asImageBitmap() }
+        // The fork's latest release, where a phone downloads the APK (ReleaseSource): not the
+        // upstream's update page, which would guide to the upstream build, signed with another key.
+        qr = withContext(Dispatchers.Default) { PhoneServer.qr(ReleaseSource.PAGE).asImageBitmap() }
     }
     Column {
         MenuRow(
@@ -601,8 +614,8 @@ private fun SetupPage(vm: HomeViewModel, takeFocus: Boolean, onOpen: (android.co
     val revival = remember { SystemProbe.revivalSettingsIntent(context) }
     var qr by remember { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(Unit) {
-        val ip = PhoneServer.lanAddress(context)
-        val url = "https://aerial.qust.me/update/#setup=1&v=${Updates.current}&f=${BuildConfig.FLAVOR}" + (ip?.let { "&tv=$it" } ?: "")
+        // No setup page for the fork (ReleaseSource.SETUP_PAGE): the upstream's installs its own build.
+        val url = ReleaseSource.SETUP_PAGE ?: return@LaunchedEffect
         qr = withContext(Dispatchers.Default) { PhoneServer.qr(url).asImageBitmap() }
     }
     Column {
@@ -611,7 +624,7 @@ private fun SetupPage(vm: HomeViewModel, takeFocus: Boolean, onOpen: (android.co
         guard?.let { MenuRow(Glyph.Shield, stringResource(R.string.cc_setup_guard), onClick = { vm.whenUnlocked { onOpen(it) } }, trailing = stringResource(R.string.cc_setup_guard_where) + " ›") }
         home?.let { MenuRow(Glyph.Check, stringResource(R.string.cc_setup_home), onClick = { vm.whenUnlocked { onOpen(it) } }, trailing = "›") }
         revival?.let { MenuRow(Glyph.Moon, stringResource(R.string.cc_setup_revival), onClick = { vm.whenUnlocked { onOpen(it) } }, trailing = stringResource(R.string.cc_setup_revival_where) + " ›") }
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 14.dp)) {
+        if (ReleaseSource.SETUP_PAGE != null) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 14.dp)) {
             Box(Modifier.size(104.dp).smoothBackground(Color.White, 12.dp).padding(8.dp)) {
                 qr?.let { Image(it, contentDescription = null, contentScale = ContentScale.Fit, filterQuality = FilterQuality.None, modifier = Modifier.fillMaxSize()) }
             }

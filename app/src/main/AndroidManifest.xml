@@ -71,6 +71,10 @@
         <intent>
             <action android:name="coocaa.intent.action.SOURCE_DIALOG" />
         </intent>
+        <!-- shelf/TopShelf: apps that offer Home a top shelf, found by their provider's action. -->
+        <intent>
+            <action android:name="app.orchard.tv.action.TOP_SHELF" />
+        </intent>
     </queries>
 
     <!-- largeHeap: up to Android 7 bitmaps live on the Java heap, and LeTV X3-55 Pro (Android 5.0.1)

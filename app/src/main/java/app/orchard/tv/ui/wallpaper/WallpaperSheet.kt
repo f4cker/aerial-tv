@@ -1,5 +1,7 @@
 package app.orchard.tv.ui.wallpaper
 
+import app.orchard.tv.settings.ShelfStyle
+import app.orchard.tv.shelf.TopShelf
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -255,6 +257,19 @@ fun WallpaperSheet(
                         listOf(false to R.string.st_names_focused, true to R.string.st_names_all),
                         AerialSettings.showAllNames, AerialSettings::chooseShowAllNames,
                     )
+                    // Only once some app offers a top shelf (shelf/TopShelf).
+                    if (TopShelf.sources.isNotEmpty()) {
+                        Choices(
+                            R.string.top_shelf, stringResource(R.string.top_shelf_hint), note,
+                            listOf(true to R.string.top_shelf_follow, false to R.string.st_off),
+                            AerialSettings.topShelf, AerialSettings::chooseTopShelf,
+                        )
+                        if (AerialSettings.topShelf) Choices(
+                            R.string.top_shelf_style, stringResource(R.string.top_shelf_style_hint), note,
+                            listOf(ShelfStyle.Poster to R.string.top_shelf_poster, ShelfStyle.Cards to R.string.top_shelf_cards),
+                            AerialSettings.topShelfStyle, AerialSettings::chooseTopShelfStyle,
+                        )
+                    }
                     // Apps taken off Home are kept with the rest of how Home looks.
                     SettingRow(R.string.st_hidden_apps, stringResource(R.string.st_hidden_apps_hint), note) {
                         ActionChip(

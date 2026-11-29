@@ -139,6 +139,15 @@ class ConfigReceiver : BroadcastReceiver() {
             AerialSettings.init(context)
             layout.forEach { (key, choose) -> choose(intent.getBooleanExtra(key, false)) }
         }
+        // ... --ez top_shelf true|false / --es top_shelf_style poster|cards   (shelf/TopShelf)
+        if (intent.hasExtra("top_shelf")) {
+            AerialSettings.init(context)
+            AerialSettings.chooseTopShelf(intent.getBooleanExtra("top_shelf", true))
+        }
+        intent.getStringExtra("top_shelf_style")?.let { key ->
+            AerialSettings.init(context)
+            app.orchard.tv.settings.ShelfStyle.entries.firstOrNull { it.key == key }?.let(AerialSettings::chooseTopShelfStyle)
+        }
         if (intent.hasExtra("preview_apps")) AerialSettings.previewApps = intent.getIntExtra("preview_apps", 0).coerceAtLeast(0)
         if (intent.hasExtra("home_columns")) {
             AerialSettings.init(context)
