@@ -121,6 +121,7 @@ site/update/                        电视升级页二维码打开的页面：�
 - **控制中心预热**：每个进程一次，首页空闲 3 秒后把面板以 1% 不透明度画 3 帧、不拿焦点（`HomeScreen` 的 `ccWarm`），第一次打开就不再是第一次绘制。小米第一次打开帧耗时中位数 58 → 33 ms（最慢 95 → 38）；TCL 82 → 14–28 ms（最慢 309 → 36–67）。
 - **效果（流畅模式）**：个性化 → 主屏幕 →「效果：自动 / 完整 / 流畅」（`AerialSettings.effects`）。流畅：面板用纯色（壁纸磨砂图的平均色，按玻璃的压暗算，不透明；不用每帧的离屏层），聚焦磁贴不画高光、视差和阴影，不切到更高刷新率。Android 7 以前控制中心背后没有主页截图（#466），每帧重画磁贴；1.48 起流畅模式下那里的时钟和磁贴随遮罩淡出，用户以为桌面没了（#823），已撤掉。「自动」在低端电视上是流畅（`DeviceClass`：固件 low-RAM 标志、内存小于 1.8 GB、Android 6 及以下、两核及以下），别的是完整。小米和 TCL 都不算低端。
 - **内存**：`onTrimMemory`（RUNNING_LOW 及以上、后台级别，不含每次离开桌面的 UI_HIDDEN）丢掉壁纸缩略图和聚焦尺寸的磁贴面。
+- **全屏图的淡入（`ui/components/Dissolve.kt`）**：`AnimatedContent` 的过渡状态（Compose 的 state record）会留着它最后经过的两个目标，直到下一次切换。壁纸、屏保照片、Top Shelf 海报的目标都是全屏位图，于是从航拍壁纸切回静态壁纸后，影片停下时的那张图和它之前的一张一直留在内存里（模拟器 1080p：两张 1920×1080，原生堆 +17 MB；4K 界面是每张 33 MB），直到再换一次壁纸。现在每个目标装在 `Shown` 里，切换结束就清空，记录里留下的只是空盒子。ExoPlayer 的 `ExoPlayer:FrameReleaseChoreographer`（VSync 采样）、`ExoPlayer:BackgroundExecutor` 和系统的 `CCodecWatchdog` 是进程级单例线程，第一次放影片后就一直在，不随次数增加；`CodecLooper` 两个也是第一次建解码器时留下、之后不再增加，解码器资源本身已释放（`dumpsys media.resource_manager` 里 Aerial 不占任何解码器）。
 - **诊断报告的 `Frames` 一行**（Android 7+，`FrameStats`，FrameMetrics）：启动 5 秒后的最近 600 帧的中位数、p90、p99、最慢，用户报卡顿时带着自己电视的数字。
 
 ## 顶部展示（Top Shelf，shelf/、ui/home/TopShelfPoster.kt、TopShelfRow.kt）
