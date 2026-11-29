@@ -139,6 +139,11 @@ class ConfigReceiver : BroadcastReceiver() {
             AerialSettings.init(context)
             layout.forEach { (key, choose) -> choose(intent.getBooleanExtra(key, false)) }
         }
+        // ... --es top_shelf wallpaper|follow|section:<package>/<section id>   (shelf/TopShelf)
+        intent.getStringExtra("top_shelf")?.let {
+            AerialSettings.init(context)
+            AerialSettings.chooseTopShelf(it)
+        }
         if (intent.hasExtra("preview_apps")) AerialSettings.previewApps = intent.getIntExtra("preview_apps", 0).coerceAtLeast(0)
         if (intent.hasExtra("home_columns")) {
             AerialSettings.init(context)

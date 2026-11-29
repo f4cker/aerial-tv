@@ -127,6 +127,10 @@
     <string name="st_clock_small">Кіші</string>
     <string name="st_clock_large">Үлкен</string>
     <string name="st_clock_size_hint">«Кіші» уақыт пен ауа райын бұрышта бір жолда көрсетеді. «Үлкен» экранның жоғарғы жағына үлкен сағатты, оның үстіне күнді, астына ауа райын қояды.</string>
+    <string name="top_shelf">Жоғарғы сөре</string>
+    <string name="top_shelf_hint">Жоғарғы қатардың үстінде: тұсқағаз немесе қолданба ұсынатын мазмұн. «Фокус бойынша» — жоғарғы қатарда таңдалған қолданбаның сөресі.</string>
+    <string name="top_shelf_wallpaper">Тұсқағаз</string>
+    <string name="top_shelf_follow">Фокус бойынша</string>
     <string name="st_clock_hours">Уақыт пішімі</string>
     <string name="st_clock_hours_system">ТД сияқты</string>
     <string name="st_clock_hours_24">24 сағат</string>

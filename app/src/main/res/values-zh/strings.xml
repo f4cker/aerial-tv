@@ -134,6 +134,10 @@
     <string name="st_clock_small">小</string>
     <string name="st_clock_large">大</string>
     <string name="st_clock_size_hint">小：时间和天气在角上一行小字。大：屏幕上方一个大时钟，上面是日期，下面是天气。</string>
+    <string name="top_shelf">顶部内容</string>
+    <string name="top_shelf_hint">第一排上方显示壁纸，或某个 App 提供的内容。「跟随焦点」：焦点在第一排哪个 App 上，就显示它的内容。</string>
+    <string name="top_shelf_wallpaper">壁纸</string>
+    <string name="top_shelf_follow">跟随焦点</string>
     <string name="st_clock_hours">时间格式</string>
     <string name="st_clock_hours_system">跟随电视</string>
     <string name="st_clock_hours_24">24 小时</string>

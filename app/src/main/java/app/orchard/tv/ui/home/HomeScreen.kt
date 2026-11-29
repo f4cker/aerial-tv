@@ -78,6 +78,9 @@ import app.orchard.tv.WallpaperFocus
 import app.orchard.tv.R
 import app.orchard.tv.settings.AerialSettings
 import app.orchard.tv.settings.Restricted
+import app.orchard.tv.shelf.ShelfChoice
+import app.orchard.tv.shelf.TopShelf
+import androidx.compose.runtime.mutableIntStateOf
 import app.orchard.tv.guard.KidsWatch
 import app.orchard.tv.apps.AppEntry
 import app.orchard.tv.ui.control.ControlCenter
@@ -320,6 +323,31 @@ fun HomeScreen(
     val kidsLock = if (Restricted.active) Restricted.lock else null
     val gridEnabled = overlay == Overlay.None && kidsLock == null
 
+    // Another app's top shelf over the top row (TopShelfRow), when one is chosen and has cards, or
+    // in Follow, when the focused tile's app has one. Never in Kids and Elders mode: its cards
+    // open into apps the mode may keep shut.
+    val focusedEntry = apps.getOrNull(focusedIndex)
+    val focusedPkg = focusedEntry?.takeIf { it.folder == null && it.source == null && it.shortcut == null }?.packageName
+    val shelfSection = if (Restricted.active || apps.isEmpty()) null
+        else ShelfChoice.resolve(AerialSettings.topShelf, TopShelf.sections, TopShelf.items, focusedPkg)
+    val shelfItems = shelfSection?.let { TopShelf.items[it.key] }.orEmpty()
+    val shelfRequesters = remember { HashMap<Int, FocusRequester>() }
+    fun shelfRequester(index: Int) = shelfRequesters.getOrPut(index) { FocusRequester() }
+    // Focus is on a card (or went up to the pill from one): Down, Back and an overlay closing come back here.
+    var onShelf by remember { mutableStateOf(false) }
+    var shelfIndex by remember { mutableIntStateOf(0) }
+    LaunchedEffect(shelfSection?.key) { shelfIndex = 0 }
+    val shelfIn = animateFloatAsState(
+        if (shelfSection != null) 1f else 0f,
+        if (reduced) snap() else tween(300, easing = Motion.EaseOut), label = "shelf-in",
+    )
+    val shelfShown by remember { derivedStateOf { shelfIn.value > 0.01f } }
+    // Fading out, the section that was there.
+    val lastShelf = remember { arrayOf<Pair<app.orchard.tv.shelf.ShelfSection, List<app.orchard.tv.shelf.ShelfItem>>?>(null) }
+    if (shelfSection != null && shelfItems.isNotEmpty()) lastShelf[0] = shelfSection to shelfItems
+    val drawnShelf = if (shelfSection != null || shelfShown) lastShelf[0] else null
+    val shelfFocusable = shelfSection != null && gridEnabled
+
     // The aerial wallpaper's film, and how far it shows through.
     val filmCover = remember { Animatable(0f) }
     val liveFilm = remember { LiveFilm() }
@@ -434,6 +462,9 @@ fun HomeScreen(
         val wanted = focusAfterOverlay
         focusAfterOverlay = null
         if (wanted != null) { focusedKey = wanted; pillFocused = false }
+        if (wanted == null && onShelf && !pillFocused && shelfSection != null) {
+            if (runCatching { shelfRequester(shelfIndex.coerceAtMost(shelfItems.lastIndex)).requestFocus() }.isSuccess) return@LaunchedEffect
+        }
         val index = apps.indexOfFirst { it.key == focusedKey }
         // A tile that went while the overlay was up (hidden, put in a folder, a folder ungrouped)
         // leaves focus where it was.
@@ -453,6 +484,13 @@ fun HomeScreen(
         }
         // While moving, focus follows the app to its new slot.
         moving?.let { withFrameNanos { }; runCatching { requester(it).requestFocus() } }
+    }
+    // The shelf went (its section emptied, or Follow moved on) with a card focused: back to the top row.
+    LaunchedEffect(shelfSection == null) {
+        if (shelfSection == null && onShelf) {
+            onShelf = false
+            if (!pillFocused && overlay == Overlay.None) focusApp(lastFocusedIndex)
+        }
     }
     // Moving starts from the menu, which is still on screen for a frame: focus the app once it is gone.
     LaunchedEffect(moving) {
@@ -476,7 +514,8 @@ fun HomeScreen(
         val scrolled = dragged && scroll.value > 1f
         dragged = false
         // Handled even when that is turned off: unhandled, Back would close Home itself.
-        if (focusedRow > 0 || scrolled) focusApp(focusedIndex.coerceAtLeast(0) % columns)
+        if (onShelf && !pillFocused) focusApp(lastFocusedIndex.coerceIn(0, columns - 1))
+        else if (focusedRow > 0 || scrolled) focusApp(focusedIndex.coerceAtLeast(0) % columns)
         else if (AerialSettings.backStartsScreensaver) onStartScreensaver()
     }
 
@@ -512,7 +551,8 @@ fun HomeScreen(
                         // On an app tile, Menu opens that app's menu (AppTile): remotes whose held
                         // OK never reads as held had no other way to it (issue #28). Control
                         // Center stays one press up, on the status pill, where Menu still opens it.
-                        if (overlay == Overlay.None && !pillFocused && focusedIndex >= 0) return@onPreviewKeyEvent false
+                        // On a top shelf card there is no menu: Control Center, as on the pill.
+                        if (overlay == Overlay.None && !pillFocused && focusedIndex >= 0 && !onShelf) return@onPreviewKeyEvent false
                         // Inside a folder, Menu is the focused app's, as on Home.
                         if (overlay is Overlay.Folder) return@onPreviewKeyEvent false
                         vm.overlay = if (overlay is Overlay.ControlCenter) Overlay.None else Overlay.ControlCenter()
@@ -565,6 +605,7 @@ fun HomeScreen(
             GridMetrics(maxWidth, maxHeight, columns, oneRow, plateNames, peek, hasPlate, largeClock, clockRightNow)
         }
         val collapsePx = with(density) { metrics.collapse.toPx() }
+        val screenW = maxWidth
 
         // Into the grid as from one row: the first row whole at the top. Two rows go in a row
         // further down, from the second shelf row to the third, so they scroll a row less; scrolled
@@ -610,7 +651,8 @@ fun HomeScreen(
         // issue #466: the reporter rebuilt the same steps in a small app and got the same 16 frames).
         val homeLayer = rememberGraphicsLayer()
         var homeShot by remember { mutableStateOf<ImageBitmap?>(null) }
-        LaunchedEffect(ccOpen) {
+        // Again when the top shelf is switched from Control Center, so the change shows behind it.
+        LaunchedEffect(ccOpen, AerialSettings.topShelf) {
             homeShot = null
             if (!ccOpen || Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return@LaunchedEffect
             delay(HOME_SHOT_AFTER_MS)
@@ -771,7 +813,8 @@ fun HomeScreen(
                             // No offscreen buffer while it fades: it would be the clock's capBox, and the
                             // Chinese, the icon and the shadows above and below it were cut off (#727).
                             .graphicsLayer {
-                                alpha = 1f - (scroll.value / collapsePx * 1.6f).coerceIn(0f, 1f)
+                                // A top shelf takes the clock's place; the time goes into the pill.
+                                alpha = (1f - (scroll.value / collapsePx * 1.6f).coerceIn(0f, 1f)) * (1f - shelfIn.value)
                                 compositingStrategy = CompositingStrategy.ModulateAlpha
                             },
                         toSaver = { clockToSaver.value },
@@ -790,6 +833,33 @@ fun HomeScreen(
                             },
                         toSaver = { toSaver.value },
                         saving = vm.screensaverVisible,
+                    )
+                }
+
+                drawnShelf?.let { (section, items) ->
+                    val bottom = metrics.topRowY - if (plate != null) PlatePadV + 6.dp else 14.dp
+                    val shelfMetrics = remember(screenW, bottom) { ShelfMetrics(screenW, bottom) }
+                    TopShelfRow(
+                        section = section,
+                        items = items,
+                        metrics = shelfMetrics,
+                        margin = metrics.margin,
+                        enabled = shelfFocusable && !inGrid,
+                        requester = ::shelfRequester,
+                        down = { focusedKey?.takeIf { k -> apps.indexOfFirst { it.key == k } in 0 until columns }?.let(::requester) ?: apps.firstOrNull()?.key?.let(::requester) },
+                        up = pillRequester,
+                        alpha = {
+                            shelfIn.value * (1f - (toSaver.value * 2f).coerceIn(0f, 1f)) *
+                                (1f - (scroll.value / collapsePx * 1.6f).coerceIn(0f, 1f))
+                        },
+                        onFocused = { i ->
+                            shelfIndex = i
+                            onShelf = true
+                            pillFocused = false
+                        },
+                        focusedIndex = shelfIndex,
+                        onOpen = onOpen,
+                        modifier = Modifier.diagLayer("shelf").offset { IntOffset(0, -lift.roundToInt()) },
                     )
                 }
 
@@ -822,6 +892,7 @@ fun HomeScreen(
                                 focusedKey = app.key
                                 lastFocusedIndex = index
                                 pillFocused = false
+                                onShelf = false
                             },
                             onClick = { bounds ->
                                 val mover = moving
@@ -871,6 +942,8 @@ fun HomeScreen(
                             // the focused one alone there, but it sat oddly on the glass).
                             showName = plate == null || index >= columns * metrics.shelfRows || plateNames,
                             nameOnPlate = plate != null && index < columns * metrics.shelfRows,
+                            // Up from the top row goes to the top shelf's card it last left.
+                            focusTo = if (index < columns && shelfFocusable) ({ up = shelfRequester(shelfIndex.coerceAtMost(shelfItems.lastIndex.coerceAtLeast(0))) }) else null,
                         )
                     }
                 }
@@ -907,7 +980,7 @@ fun HomeScreen(
             StatusPill(
                 now = now,
                 network = vm.network,
-                showTime = if (dragged) pastShelf else inGrid,
+                showTime = if (dragged) pastShelf else inGrid || (shelfShown && AerialSettings.largeClock),
                 enabled = gridEnabled && moving == null,
                 focusRequester = pillRequester,
                 modifier = Modifier
@@ -919,7 +992,11 @@ fun HomeScreen(
                     .focusProperties {
                         val key = focusedKey
                         val rowEnd = minOf(apps.size, columns) - 1
-                        if (key != null && apps.indexOfFirst { it.key == key } in 0..rowEnd) {
+                        // Up here from a top shelf card: back down to it.
+                        if (onShelf && shelfFocusable) {
+                            val card = shelfRequester(shelfIndex.coerceAtMost(shelfItems.lastIndex.coerceAtLeast(0)))
+                            down = card; left = card; right = card
+                        } else if (key != null && apps.indexOfFirst { it.key == key } in 0..rowEnd) {
                             down = requester(key); left = requester(key); right = requester(key)
                         } else if (rowEnd >= 0) {
                             left = requester(apps[rowEnd].key); right = requester(apps[0].key)

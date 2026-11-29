@@ -127,6 +127,10 @@
     <string name="st_clock_small">Маленькие</string>
     <string name="st_clock_large">Большие</string>
     <string name="st_clock_size_hint">«Маленькие» показывают время и погоду одной строкой в углу. «Большие» ставят крупные часы вверху экрана, дату над ними и погоду под ними.</string>
+    <string name="top_shelf">Верхняя полка</string>
+    <string name="top_shelf_hint">Над верхним рядом: обои или то, что предлагает приложение. «По фокусу» — полка приложения, выбранного в верхнем ряду.</string>
+    <string name="top_shelf_wallpaper">Обои</string>
+    <string name="top_shelf_follow">По фокусу</string>
     <string name="st_clock_hours">Формат времени</string>
     <string name="st_clock_hours_system">Как на ТВ</string>
     <string name="st_clock_hours_24">24 часа</string>

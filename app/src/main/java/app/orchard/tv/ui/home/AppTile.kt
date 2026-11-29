@@ -166,6 +166,14 @@ fun AppTile(
     showName: Boolean = true,
     /** The name sits on the glass plate, which ends just under it: it does not step down past the focus frame. */
     nameOnPlate: Boolean = false,
+    /** A second, smaller line under the name (a top shelf card's). */
+    subtitle: String? = null,
+    /** How far along, 0..1: a bar along the bottom of the picture (a top shelf card's). */
+    progress: Float? = null,
+    /** The name shows at rest too, a little dimmer, whatever [AerialSettings.showAllNames] says. */
+    nameAlways: Boolean = false,
+    /** Where the remote goes from here, over the search's own choice (a top shelf card's neighbours). */
+    focusTo: (androidx.compose.ui.focus.FocusProperties.() -> Unit)? = null,
 ) {
     val reduced = LocalReducedMotion.current
     val scope = rememberCoroutineScope()
@@ -403,7 +411,10 @@ fun AppTile(
                         },
                     )
                 }
-                .focusProperties { if (rowEnd) right = FocusRequester.Cancel }
+                .focusProperties {
+                    if (rowEnd) right = FocusRequester.Cancel
+                    focusTo?.invoke(this)
+                }
                 // The tile's name for a screen reader (TalkBack, issue #1476), whether or not it is
                 // drawn under the tile; double tap opens the app, a long one opens its menu.
                 .semantics {
@@ -482,6 +493,16 @@ fun AppTile(
                     }
                     // A focused tile's rim catches a little more light.
                     if (lift > 0.01f) drawImage(rim, dstSize = full, alpha = 0.08f * lift)
+                    if (progress != null) {
+                        // Plain rounded rects, which the GPU draws without a path.
+                        val inset = 10.dp.toPx()
+                        val bar = 4.dp.toPx()
+                        val top = size.height - inset - bar
+                        val track = size.width - inset * 2
+                        val r = androidx.compose.ui.geometry.CornerRadius(bar / 2)
+                        drawRoundRect(Color.Black.copy(alpha = 0.45f), Offset(inset, top), androidx.compose.ui.geometry.Size(track, bar), r)
+                        drawRoundRect(Color.White, Offset(inset, top), androidx.compose.ui.geometry.Size(track * progress.coerceIn(0f, 1f), bar), r)
+                    }
                 }
             })
         }
@@ -530,14 +551,34 @@ fun AppTile(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .offset(y = height + 10.dp)
-                .requiredSize(width + 36.dp, 24.dp)
+                .requiredSize(width + if (nameAlways) 8.dp else 36.dp, 24.dp)
                 .graphicsLayer {
                     // Only the focused app shows its name. With every name shown, the others stay a
                     // little dimmer than the focused one.
-                    alpha = (if (AerialSettings.showAllNames) 0.7f + 0.3f * lift else lift) * opacity()
+                    alpha = (if (AerialSettings.showAllNames || nameAlways) 0.7f + 0.3f * lift else lift) * opacity()
                     // Keep the shadow outside the text bounds when the name is dimmed or fading.
                     compositingStrategy = CompositingStrategy.ModulateAlpha
                     // Sits just under the lifted tile, and rises into place as it appears.
+                    translationY = height.toPx() * (scale - 1f) / 2f - (1f - lift) * 6.dp.toPx() +
+                        if (nameOnPlate) 0f else ring * ringIn * (RingGap + RingWidth).toPx() * scale
+                },
+        )
+        if (subtitle != null && showName && DiagLayers.shows("names")) BasicText(
+            text = subtitle,
+            style = Type.Caption.copy(
+                textAlign = TextAlign.Center,
+                color = Color.White.copy(alpha = 0.75f),
+                shadow = Shadow(Color.Black.copy(alpha = 0.6f), blurRadius = 8f),
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .offset(y = height + 34.dp)
+                .requiredSize(width + 8.dp, 18.dp)
+                .graphicsLayer {
+                    alpha = (if (AerialSettings.showAllNames || nameAlways) 0.7f + 0.3f * lift else lift) * opacity()
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
                     translationY = height.toPx() * (scale - 1f) / 2f - (1f - lift) * 6.dp.toPx() +
                         if (nameOnPlate) 0f else ring * ringIn * (RingGap + RingWidth).toPx() * scale
                 },
@@ -556,7 +597,7 @@ fun AppTile(
  * 294 px × 1.15 = 338.1 the face drifted across pixel boundaries and was resampled on the screen,
  * which cost about as much sharpness as the stretch it replaced (Xiaomi MiTV-MFTR0, issue #307).
  */
-private fun focusedPx(px: Float): Int {
+internal fun focusedPx(px: Float): Int {
     val r = px.roundToInt()
     return r + 2 * (r * (FOCUSED_SCALE - 1f) / 2f).roundToInt()
 }
@@ -641,6 +682,17 @@ object TileFaces {
             }
         } finally {
             if (!focused) background = false
+        }
+    }
+
+    /**
+     * Makes the faces of [backs] for tiles [w] x [h] px (not Home's own size: the top shelf's
+     * cards), at rest and focused, as AppTile will draw them. Off the main thread.
+     */
+    fun prepareAt(backs: List<ImageBitmap>, w: Float, h: Float, density: Float) {
+        val rw = w.roundToInt()
+        for (back in backs) for ((fw, fh) in listOf(rw to h.roundToInt(), focusedPx(w) to focusedPx(h))) {
+            runCatching { face(back, fw, fh, Corner.value * density * fw / rw, 0.5f * density * fw / rw) }
         }
     }
 

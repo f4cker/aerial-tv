@@ -157,6 +157,12 @@ object AerialSettings {
     var largeClock by mutableStateOf(false); private set
 
     /**
+     * What shows above the top row (shelf/TopShelf, ShelfChoice): the wallpaper as always, a
+     * section of another app's top shelf, or the focused app's own, as on tvOS.
+     */
+    var topShelf by mutableStateOf("wallpaper"); private set
+
+    /**
      * How often "My Photos, in turn" moves to the next photo, in minutes; a day (1440) unless the
      * owner chose shorter, for a home that wants Home to be a slideshow (issue #1314).
      */
@@ -254,6 +260,7 @@ object AerialSettings {
         chosenColumns = prefs.getInt("home_columns", DEFAULT_HOME_COLUMNS).takeIf { it in HOME_COLUMNS } ?: DEFAULT_HOME_COLUMNS
         clockRight = prefs.getBoolean("clock_right", false)
         largeClock = prefs.getBoolean("large_clock", false)
+        topShelf = prefs.getString("top_shelf", null) ?: "wallpaper"
         clockHours = ClockHours.of(prefs.getString("clock_hours", null))
         homeLocked = prefs.getBoolean("home_locked", false)
         photoMinutes = prefs.getInt("photo_minutes", DAY_MINUTES).takeIf { it in PHOTO_MINUTES } ?: DAY_MINUTES
@@ -352,6 +359,11 @@ object AerialSettings {
     fun chooseLargeClock(on: Boolean) {
         largeClock = on
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean("large_clock", on) }
+    }
+
+    fun chooseTopShelf(choice: String) {
+        topShelf = choice
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putString("top_shelf", choice) }
     }
 
     fun choosePhotoMinutes(minutes: Int) {

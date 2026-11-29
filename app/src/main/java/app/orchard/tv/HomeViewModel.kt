@@ -1,5 +1,6 @@
 package app.orchard.tv
 
+import app.orchard.tv.shelf.TopShelf
 import android.app.Application
 import android.os.Build
 import android.os.SystemClock
@@ -301,6 +302,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 catchUpAfterBoot()
             }
             loaded = true
+            // Apps came or went: their top shelves with them.
+            TopShelf.refresh(ctx)
             // Counted from this load's own list: a second Home (the guard starting MainActivity
             // again just after a cold start, Xiaomi MiTV-MFTR0) loads at the same time, and a count
             // kept in AppCatalog was cleared by the other one's second pass, leaving this Home's
