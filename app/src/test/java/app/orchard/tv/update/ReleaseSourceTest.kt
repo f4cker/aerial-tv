@@ -67,4 +67,14 @@ class ReleaseSourceTest {
         assertEquals(listOf("2.21-flick.2", "2.21-flick.1"), notes.map { it.version })
         assertEquals(listOf("2.21-flick.2"), ReleaseNotesParser.parse(json, current = "2.21-flick.1", latest = "2.21-flick.2", zh = false).map { it.version })
     }
+
+    @Test
+    fun `the API's tag names the latest version`() {
+        assertEquals("2.21-flick.3", ReleaseSource.versionFromApi("""{"tag_name":"v2.21-flick.3","name":"v2.21-flick.3"}"""))
+        assertEquals("2.22", ReleaseSource.versionFromApi("""{"tag_name":"2.22"}"""))
+        assertNull(ReleaseSource.versionFromApi("""{"message":"Not Found"}"""))
+        assertNull(ReleaseSource.versionFromApi("""{"tag_name":"nightly"}"""))
+        assertNull(ReleaseSource.versionFromApi("<html>rate limited</html>"))
+        assertTrue(ReleaseSource.LATEST_API.startsWith("https://api.github.com/repos/f4cker/aerial-tv/"))
+    }
 }

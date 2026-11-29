@@ -255,10 +255,23 @@ object TileArtFactory {
     }
 
     /**
-     * Weather gets its colors, as on tvOS: a warm sun half behind a white cloud. Everything else is
-     * one white glyph.
+     * Weather gets its colors, as on tvOS: a warm sun half behind a white cloud. The NAS keeps the
+     * look of the box it stands for (绿联云's own icon): a silver chassis on black, its three
+     * status lights green, so it is the icon people already know. Everything else is one white
+     * glyph.
      */
     private fun androidx.compose.ui.graphics.drawscope.DrawScope.paintGlyph(glyph: Glyph, color: Color, shadow: Boolean) {
+        if (glyph == Glyph.Nas) {
+            drawGlyph(glyph, if (shadow) color else Color(0xFFDCDFE3))
+            if (!shadow) {
+                // The status lights cut out of the glyph (GlyphPaths.NAS), in its 960-unit box.
+                val u = size.minDimension / 960f
+                for (x in listOf(394f, 480f, 566f)) {
+                    drawCircle(Color(0xFF3BE07F), radius = 29f * u, center = androidx.compose.ui.geometry.Offset(x * u, (960f - 191f) * u))
+                }
+            }
+            return
+        }
         if (glyph != Glyph.CloudSun) return drawGlyph(glyph, color)
         val g = size.minDimension
         drawContext.transform.translate(-g * 0.14f, -g * 0.15f)
