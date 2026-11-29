@@ -97,7 +97,7 @@ internal class UpdateCheck(
         scope.launch {
             try {
                 val latest = read().trim().removePrefix("v")
-                if (!latest.matches(Regex("\\d+(\\.\\d+)*"))) throw InvalidVersionResponse()
+                if (!AerialVersion.valid(latest)) throw InvalidVersionResponse()
                 save(latest, wallTime())
                 failures = 0
                 result = "success version=$latest"

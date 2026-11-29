@@ -36,8 +36,8 @@ import java.util.Locale
 
 /**
  * Whether a newer release is out (issues #24, #76). Most owners stay on the version they installed
- * and report bugs fixed long ago. Aerial reads the latest release's tag from the
- * website (reachable in China, unlike GitHub); Control Center then names the new version and says
+ * and report bugs fixed long ago. Aerial reads the latest release's version from the fork's GitHub
+ * releases (ReleaseSource); Control Center then names the new version and says
  * how to update. Nothing is downloaded or installed in the background: only when the owner picks
  * "Download and Install" does Aerial fetch the new APK and hand it to the system installer
  * ([install]).
@@ -48,8 +48,8 @@ import java.util.Locale
 object Updates {
     private const val TAG = "AerialUpdates"
     private const val PREFS = "updates"
-    private const val VERSION_URL = "https://aerial.qust.me/download/version.txt"
-    private const val NOTES_URL = "https://aerial.qust.me/download/notes.json"
+    private const val VERSION_URL = ReleaseSource.VERSION_URL
+    private const val NOTES_URL = ReleaseSource.NOTES_URL
 
     /**
      * A source that delivers less than [STALL_BYTES] in [STALL_MS] is given up for the next one
@@ -62,8 +62,8 @@ object Updates {
     private const val RESUME_TRIES = 3
     const val CONTROL_CENTER_MAX_AGE_MS = UpdateCheck.PANEL_MAX_AGE_MS
 
-    /** This build's version, e.g. "1.17" (the guard build's "-guard" left off). */
-    val current: String = BuildConfig.VERSION_NAME.substringBefore('-')
+    /** This build's version, e.g. "2.21-flick.1" (the guard build's "-guard" left off). */
+    val current: String = AerialVersion.own(BuildConfig.VERSION_NAME)
 
     /** The newer release's version, or null when this is the latest (or nothing is known yet). */
     var available by mutableStateOf<String?>(null); private set
@@ -157,16 +157,8 @@ object Updates {
         }
     }
 
-    /** Whether version [a] comes after [b], comparing dotted numbers ("1.10" after "1.9"). */
-    fun newer(a: String, b: String): Boolean {
-        val x = a.split('.').map { it.toIntOrNull() ?: 0 }
-        val y = b.split('.').map { it.toIntOrNull() ?: 0 }
-        for (i in 0 until maxOf(x.size, y.size)) {
-            val d = x.getOrElse(i) { 0 } - y.getOrElse(i) { 0 }
-            if (d != 0) return d > 0
-        }
-        return false
-    }
+    /** Whether version [a] comes after [b] ("1.10" after "1.9", "2.21-flick.2" after "2.21-flick.1"; AerialVersion). */
+    fun newer(a: String, b: String): Boolean = AerialVersion.newer(a, b)
 
     private fun read(url: String): String {
         val c = URL(url).openConnection() as HttpURLConnection
@@ -587,7 +579,7 @@ object Updates {
      */
     @Volatile var testApk: File? = null
 
-    /** The website first (reachable in China), then GitHub. Returns the APK's info once it parses. */
+    /** From the fork's latest GitHub release (ReleaseSource). Returns the APK's info once it parses. */
     private suspend fun downloadFrom(context: Context, file: File): PackageInfo? {
         testApk?.takeIf { it.isFile }?.let { test ->
             file.parentFile?.mkdirs()
@@ -595,11 +587,7 @@ object Updates {
             if (Build.VERSION.SDK_INT < 24) file.setReadable(true, false)
             return verify(context, file)
         }
-        val name = "aerial-${BuildConfig.FLAVOR}.apk"
-        val sources = listOf(
-            "https://aerial.qust.me/download/$name",
-            "https://github.com/pengchujin/aerial-tv/releases/latest/download/$name",
-        )
+        val sources = ReleaseSource.apkUrls(BuildConfig.FLAVOR)
         for (url in sources) {
             val ok = runCatching { download(url, file) }
                 .onFailure { Log.w(TAG, "could not download $url", it) }
