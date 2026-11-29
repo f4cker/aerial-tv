@@ -69,6 +69,15 @@ enum class ClockHours(val key: String) {
     }
 }
 
+/** How another app's top shelf shows over the top row (AerialSettings.topShelfStyle). */
+enum class ShelfStyle(val key: String) {
+    Poster("poster"), Cards("cards");
+
+    companion object {
+        fun of(key: String?) = entries.firstOrNull { it.key == key } ?: Poster
+    }
+}
+
 /** Aerial's own preferences. Compose state, written on the main thread only. */
 object AerialSettings {
     private const val PREFS = "settings"
@@ -157,10 +166,16 @@ object AerialSettings {
     var largeClock by mutableStateOf(false); private set
 
     /**
-     * What shows above the top row (shelf/TopShelf, ShelfChoice): the wallpaper as always, a
-     * section of another app's top shelf, or the focused app's own, as on tvOS.
+     * Another app's top shelf over the top row while its tile is focused there (shelf/TopShelf,
+     * ShelfChoice), as on Apple TV; off keeps the wallpaper always.
      */
-    var topShelf by mutableStateOf("wallpaper"); private set
+    var topShelf by mutableStateOf(true); private set
+
+    /** How a top shelf shows: the focused title full screen, or a row of cards. */
+    var topShelfStyle by mutableStateOf(ShelfStyle.Poster); private set
+
+    /** The section last chosen on each app's top shelf, by package. */
+    var shelfSections by mutableStateOf<Map<String, String>>(emptyMap()); private set
 
     /**
      * How often "My Photos, in turn" moves to the next photo, in minutes; a day (1440) unless the
@@ -260,7 +275,10 @@ object AerialSettings {
         chosenColumns = prefs.getInt("home_columns", DEFAULT_HOME_COLUMNS).takeIf { it in HOME_COLUMNS } ?: DEFAULT_HOME_COLUMNS
         clockRight = prefs.getBoolean("clock_right", false)
         largeClock = prefs.getBoolean("large_clock", false)
-        topShelf = prefs.getString("top_shelf", null) ?: "wallpaper"
+        topShelf = prefs.getBoolean("top_shelf_on", true)
+        topShelfStyle = ShelfStyle.of(prefs.getString("top_shelf_style", null))
+        shelfSections = prefs.getStringSet("top_shelf_sections", null).orEmpty()
+            .mapNotNull { it.split('/', limit = 2).takeIf { p -> p.size == 2 } }.associate { (pkg, id) -> pkg to id }
         clockHours = ClockHours.of(prefs.getString("clock_hours", null))
         homeLocked = prefs.getBoolean("home_locked", false)
         photoMinutes = prefs.getInt("photo_minutes", DAY_MINUTES).takeIf { it in PHOTO_MINUTES } ?: DAY_MINUTES
@@ -361,9 +379,22 @@ object AerialSettings {
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean("large_clock", on) }
     }
 
-    fun chooseTopShelf(choice: String) {
-        topShelf = choice
-        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putString("top_shelf", choice) }
+    fun chooseTopShelf(on: Boolean) {
+        topShelf = on
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean("top_shelf_on", on) }
+    }
+
+    fun chooseTopShelfStyle(style: ShelfStyle) {
+        topShelfStyle = style
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putString("top_shelf_style", style.key) }
+    }
+
+    fun chooseShelfSection(pkg: String, id: String) {
+        if (shelfSections[pkg] == id) return
+        shelfSections = shelfSections + (pkg to id)
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            putStringSet("top_shelf_sections", shelfSections.map { (p, i) -> "$p/$i" }.toSet())
+        }
     }
 
     fun choosePhotoMinutes(minutes: Int) {

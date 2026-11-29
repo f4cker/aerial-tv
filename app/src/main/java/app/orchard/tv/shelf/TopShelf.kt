@@ -33,7 +33,11 @@ data class ShelfSection(val source: ShelfSource, val id: String, val title: Stri
     val key: String get() = "${source.pkg}/$id"
 }
 
-/** A card on the shelf. [progress] is 0..1, [image] its 16:9 picture, both optional. */
+/**
+ * A card on the shelf. [progress] is 0..1; [image] its 16:9 picture, read ahead for the card row.
+ * [backdropUri], [logoUri] and [summary] are for the full-screen poster (ShelfPictures reads the
+ * pictures when they are shown); sources before them leave them out.
+ */
 class ShelfItem(
     val key: String,
     val title: String,
@@ -42,45 +46,32 @@ class ShelfItem(
     val progress: Float?,
     val intentUri: String,
     val image: ImageBitmap? = null,
-)
+    val backdropUri: String? = null,
+    val logoUri: String? = null,
+    val summary: String? = null,
+) {
+    fun withImage(image: ImageBitmap) = ShelfItem(key, title, subtitle, imageUri, progress, intentUri, image, backdropUri, logoUri, summary)
+}
 
 /**
- * What shows above Home's top row: the wallpaper (as always), one section of one source, or the
- * first section of the source whose tile is focused on the top row (tvOS's own top shelf).
+ * What shows above Home's top row. As on Apple TV: with focus on a top-row tile whose app offers a
+ * top shelf, that app's shelf; anywhere else (or turned off) the wallpaper, exactly as it was.
+ * Which of an app's sections shows is chosen on the shelf itself and kept per app.
  */
 object ShelfChoice {
-    const val WALLPAPER = "wallpaper"
-    const val FOLLOW = "follow"
-    private const val SECTION = "section:"
-
-    fun section(s: ShelfSection) = SECTION + s.key
-    fun sectionKey(choice: String): String? = choice.removePrefix(SECTION).takeIf { choice.startsWith(SECTION) }
+    /** The sections of [pkg] that have cards, in the source's order. */
+    fun sectionsOf(pkg: String?, sections: List<ShelfSection>, items: Map<String, List<ShelfItem>>): List<ShelfSection> =
+        if (pkg == null) emptyList() else sections.filter { it.source.pkg == pkg && !items[it.key].isNullOrEmpty() }
 
     /**
-     * The section to show for [choice], or null for the wallpaper: a section gone or empty falls
-     * back to it, and so does Follow off a source's tile. [items] holds what each section has.
+     * The section to show, or null for the wallpaper: off, focus on no source's tile, or a source
+     * with nothing to show. The one last chosen for that app ([chosen], by package: section id)
+     * while it has cards, else the first that has.
      */
-    fun resolve(choice: String, sections: List<ShelfSection>, items: Map<String, List<ShelfItem>>, focusedPkg: String?): ShelfSection? {
-        fun filled(s: ShelfSection) = !items[s.key].isNullOrEmpty()
-        return when (choice) {
-            WALLPAPER -> null
-            FOLLOW -> focusedPkg?.let { pkg -> sections.firstOrNull { it.source.pkg == pkg && filled(it) } }
-            else -> sectionKey(choice)?.let { key -> sections.firstOrNull { it.key == key && filled(it) } }
-        }
-    }
-
-    /** What may be chosen now: the wallpaper, each section with something in it, and Follow. */
-    fun options(sections: List<ShelfSection>, items: Map<String, List<ShelfItem>>): List<String> {
-        val filled = sections.filter { !items[it.key].isNullOrEmpty() }
-        if (filled.isEmpty()) return listOf(WALLPAPER)
-        return listOf(WALLPAPER) + filled.map(::section) + FOLLOW
-    }
-
-    /** The option after [choice]; from one no longer offered, the first after the wallpaper. */
-    fun next(choice: String, options: List<String>): String {
-        if (options.size <= 1) return WALLPAPER
-        val at = options.indexOf(choice).coerceAtLeast(0)
-        return options[(at + 1) % options.size]
+    fun resolve(on: Boolean, sections: List<ShelfSection>, items: Map<String, List<ShelfItem>>, focusedPkg: String?, chosen: Map<String, String>): ShelfSection? {
+        if (!on) return null
+        val own = sectionsOf(focusedPkg, sections, items)
+        return own.firstOrNull { it.id == chosen[focusedPkg] } ?: own.firstOrNull()
     }
 }
 
@@ -89,7 +80,8 @@ object ShelfChoice {
  * ContentProvider with an intent filter for [ACTION] and answers:
  * - `content://<authority>/sections`: `section_id, title` (and `_id, count`), in its order;
  * - `content://<authority>/items?section=<id>`: `key, title, subtitle, image_uri, progress
- *   (per mille), intent_uri` (Intent.toUri(URI_INTENT_SCHEME));
+ *   (per mille), intent_uri` (Intent.toUri(URI_INTENT_SCHEME)), and optionally `backdrop_uri`,
+ *   `logo_uri` (a transparent PNG of the title) and `summary`;
  * and calls notifyChange on `content://<authority>` when they change.
  *
  * Everything is read off the main thread; a source missing, gone, throwing or empty only leaves
@@ -159,7 +151,7 @@ object TopShelf {
         val read = found.associateWith { source ->
             runCatching {
                 readSections(context, source).map { section ->
-                    section to readItems(context, section).map { it.withImage(context, source, imageW) }
+                    section to readItems(context, section).map { it.withCardImage(context, source, imageW) }
                 }
             }.onFailure { DiagLog.i("top shelf ${source.pkg}: ${it.javaClass.simpleName} ${it.message}") }.getOrNull().orEmpty()
         }
@@ -177,34 +169,62 @@ object TopShelf {
             .getOrNull().orEmpty()
     }
 
-    private fun ShelfItem.withImage(context: Context, source: ShelfSource, width: Int): ShelfItem {
-        val uri = imageUri?.let(Uri::parse)
-        // Only the source's own pictures: Aerial's read permissions are not lent to another app.
-        if (uri == null || uri.scheme != "content" || uri.authority != source.authority) return this
-        val bitmap = runCatching { decode(context, uri, width) }
-            .onFailure { DiagLog.i("top shelf ${source.pkg}: picture $key: ${it.javaClass.simpleName} ${it.message}") }
-            .getOrNull() ?: return this
-        return ShelfItem(key, title, subtitle, imageUri, progress, intentUri, bitmap.asImageBitmap())
+    private fun ShelfItem.withCardImage(context: Context, source: ShelfSource, width: Int): ShelfItem {
+        val bitmap = ShelfDecode.cut(context, source, imageUri, width, (width * 9f / 16f).roundToInt()) ?: return this
+        return withImage(bitmap.asImageBitmap())
+    }
+}
+
+/** Reading a source's pictures, off the main thread. */
+internal object ShelfDecode {
+    /** [uri] as a content URI of [source]'s own, else null: Aerial's read permissions are not lent to another app. */
+    fun own(source: ShelfSource, uri: String?): Uri? {
+        val u = uri?.let(Uri::parse) ?: return null
+        return u.takeIf { it.scheme == "content" && it.authority == source.authority }
     }
 
-    /** The picture cut to 16:9 about its middle, [width] px wide. */
-    private fun decode(context: Context, uri: Uri, width: Int): Bitmap? {
-        val resolver = context.contentResolver
+    private fun bounds(context: Context, uri: Uri): BitmapFactory.Options? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         // Bounds only: decodeStream answers null here by design.
-        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        return bounds.takeIf { it.outWidth > 0 && it.outHeight > 0 }
+    }
+
+    /** Decoded at the largest power-of-two reduction still at least [w] x [h]: never the full picture for a small use. */
+    private fun sampled(context: Context, uri: Uri, w: Int, h: Int): Bitmap? {
+        val b = bounds(context, uri) ?: return null
         var sample = 1
-        while (bounds.outWidth / (sample * 2) >= width && bounds.outHeight / (sample * 2) >= width * 9 / 16) sample *= 2
+        while (b.outWidth / (sample * 2) >= w && b.outHeight / (sample * 2) >= h) sample *= 2
         val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-        val src = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) } ?: return null
-        val height = (width * 9f / 16f).roundToInt()
-        val cropW = minOf(src.width, (src.height * 16f / 9f).roundToInt())
-        val cropH = minOf(src.height, (cropW * 9f / 16f).roundToInt())
-        val cut = Bitmap.createBitmap(src, (src.width - cropW) / 2, (src.height - cropH) / 2, cropW, cropH)
-        val out = cut.scale(width, height)
-        if (cut !== src) src.recycle()
-        return out
+        return context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+    }
+
+    private inline fun <T> logged(source: ShelfSource, uri: String?, read: () -> T?): T? = runCatching(read)
+        .onFailure { DiagLog.i("top shelf ${source.pkg}: picture $uri: ${it.javaClass.simpleName} ${it.message}") }
+        .getOrNull()
+
+    /** The picture cut about its middle to [w] x [h] px. */
+    fun cut(context: Context, source: ShelfSource, uri: String?, w: Int, h: Int): Bitmap? {
+        val u = own(source, uri) ?: return null
+        return logged(source, uri) {
+            val src = sampled(context, u, w, h) ?: return@logged null
+            val cropW = minOf(src.width, (src.height * w / h.toFloat()).roundToInt())
+            val cropH = minOf(src.height, (cropW * h / w.toFloat()).roundToInt())
+            val cut = Bitmap.createBitmap(src, (src.width - cropW) / 2, (src.height - cropH) / 2, cropW, cropH)
+            val out = cut.scale(w, h)
+            if (cut !== src && out !== src) src.recycle()
+            out
+        }
+    }
+
+    /** The picture whole, scaled to fit [maxW] x [maxH] px: a title's logo. */
+    fun fit(context: Context, source: ShelfSource, uri: String?, maxW: Int, maxH: Int): Bitmap? {
+        val u = own(source, uri) ?: return null
+        return logged(source, uri) {
+            val src = sampled(context, u, maxW / 2, maxH / 2) ?: return@logged null
+            val k = minOf(maxW / src.width.toFloat(), maxH / src.height.toFloat())
+            if (k >= 1f && src.width <= maxW) src else src.scale((src.width * k).roundToInt().coerceAtLeast(1), (src.height * k).roundToInt().coerceAtLeast(1))
+        }
     }
 }
 
@@ -229,6 +249,10 @@ internal object ShelfCursors {
         val image = c.getColumnIndex("image_uri")
         val progress = c.getColumnIndex("progress")
         val intent = c.getColumnIndex("intent_uri")
+        // Optional, added later: a source without them still reads (getColumnIndex is -1).
+        val backdrop = c.getColumnIndex("backdrop_uri")
+        val logo = c.getColumnIndex("logo_uri")
+        val summary = c.getColumnIndex("summary")
         if (title < 0 || intent < 0) return emptyList()
         val out = ArrayList<ShelfItem>()
         while (out.size < max && c.moveToNext()) {
@@ -241,6 +265,9 @@ internal object ShelfCursors {
                 imageUri = c.stringOrNull(image)?.takeIf { it.isNotBlank() },
                 progress = if (progress < 0 || c.isNull(progress)) null else perMille(c.getLong(progress)),
                 intentUri = i,
+                backdropUri = c.stringOrNull(backdrop)?.takeIf { it.isNotBlank() },
+                logoUri = c.stringOrNull(logo)?.takeIf { it.isNotBlank() },
+                summary = c.stringOrNull(summary)?.takeIf { it.isNotBlank() },
             )
         }
         return out

@@ -7,7 +7,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -20,24 +19,17 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import app.orchard.tv.R
 import app.orchard.tv.apps.AppEntry
 import app.orchard.tv.apps.TileArt
-import app.orchard.tv.shelf.ShelfChoice
 import app.orchard.tv.shelf.ShelfItem
 import app.orchard.tv.shelf.ShelfLaunch
 import app.orchard.tv.shelf.ShelfSection
-import app.orchard.tv.shelf.TopShelf
 import app.orchard.tv.ui.theme.LocalReducedMotion
-import app.orchard.tv.ui.theme.Type
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -64,15 +56,6 @@ internal class ShelfMetrics(screenW: Dp, bottom: Dp) {
     val titleY = cardY - ShelfTitleRoom
 }
 
-/** A choice's name as Personalize and Control Center show it. */
-@Composable
-fun shelfChoiceLabel(choice: String): String = when (choice) {
-    ShelfChoice.WALLPAPER -> stringResource(R.string.top_shelf_wallpaper)
-    ShelfChoice.FOLLOW -> stringResource(R.string.top_shelf_follow)
-    else -> TopShelf.sections.firstOrNull { ShelfChoice.section(it) == choice }?.let(::sectionLabel)
-        ?: stringResource(R.string.top_shelf_wallpaper)
-}
-
 fun sectionLabel(s: ShelfSection) = "${s.source.label} · ${s.title}"
 
 /**
@@ -91,8 +74,10 @@ internal fun TopShelfRow(
     requester: (Int) -> FocusRequester,
     /** Where Down goes: the top row's tile Up came from. */
     down: () -> FocusRequester?,
-    up: FocusRequester,
+    up: () -> FocusRequester,
     alpha: () -> Float,
+    /** Over the cards: the section's tabs (ShelfTabs). */
+    header: @Composable () -> Unit,
     onFocused: (Int) -> Unit,
     focusedIndex: Int,
     onOpen: (Intent) -> Unit,
@@ -120,13 +105,7 @@ internal fun TopShelfRow(
             compositingStrategy = CompositingStrategy.ModulateAlpha
         },
     ) {
-        BasicText(
-            sectionLabel(section),
-            style = Type.Title.copy(shadow = Shadow(Color.Black.copy(alpha = 0.6f), blurRadius = 8f)),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = margin).offset(y = metrics.titleY),
-        )
+        Box(Modifier.padding(start = margin).offset(y = metrics.titleY - 6.dp)) { header() }
         if (!ready) return@Box
         items.forEachIndexed { index, item ->
             key(item.key) {
@@ -155,7 +134,7 @@ internal fun TopShelfRow(
                     focusTo = {
                         left = if (index > 0) requester(index - 1) else FocusRequester.Cancel
                         right = if (index < items.lastIndex) requester(index + 1) else FocusRequester.Cancel
-                        this.up = up
+                        this.up = up()
                         down()?.let { this.down = it }
                     },
                 )

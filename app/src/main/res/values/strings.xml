@@ -136,8 +136,12 @@
     <string name="st_clock_large">Large</string>
     <string name="st_clock_size_hint">Small puts the time and weather in one line in the corner. Large puts a big clock at the top of the screen, the date over it and the weather under it.</string>
     <string name="top_shelf">Top Shelf</string>
-    <string name="top_shelf_hint">What shows above the top row: the wallpaper, or what an app offers. Follow Focus shows the shelf of the app focused in the top row.</string>
-    <string name="top_shelf_wallpaper">Wallpaper</string>
+    <string name="top_shelf_hint">Above the top row, while an app that offers one is focused there, its top shelf, as on Apple TV. Elsewhere, and when off, the wallpaper.</string>
+    <string name="top_shelf_style">Style</string>
+    <string name="top_shelf_style_hint">Poster: the title fills the screen, with its summary. Cards: a row of pictures over the wallpaper.</string>
+    <string name="top_shelf_poster">Poster</string>
+    <string name="top_shelf_cards">Cards</string>
+    <string name="top_shelf_open">Open</string>
     <string name="top_shelf_follow">Follow Focus</string>
     <string name="st_clock_hours">Time</string>
     <string name="st_clock_hours_system">As the TV</string>

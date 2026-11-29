@@ -128,8 +128,12 @@
     <string name="st_clock_large">Великий</string>
     <string name="st_clock_size_hint">«Малий» показує час і погоду одним рядком у кутку. «Великий» ставить великий годинник угорі екрана, дату над ним і погоду під ним.</string>
     <string name="top_shelf">Верхня полиця</string>
-    <string name="top_shelf_hint">Над верхнім рядом: шпалери або те, що пропонує застосунок. «За фокусом» — полиця застосунку, вибраного у верхньому ряду.</string>
-    <string name="top_shelf_wallpaper">Шпалери</string>
+    <string name="top_shelf_hint">Коли у верхньому ряду вибрано застосунок із полицею, над рядом показується його полиця, як на Apple TV. В інший час і якщо вимкнено — шпалери.</string>
+    <string name="top_shelf_style">Стиль</string>
+    <string name="top_shelf_style_hint">Постер: вибране на весь екран, з описом. Картки: ряд зображень поверх шпалер.</string>
+    <string name="top_shelf_poster">Постер</string>
+    <string name="top_shelf_cards">Картки</string>
+    <string name="top_shelf_open">Відкрити</string>
     <string name="top_shelf_follow">За фокусом</string>
     <string name="st_clock_hours">Формат часу</string>
     <string name="st_clock_hours_system">Як на ТБ</string>

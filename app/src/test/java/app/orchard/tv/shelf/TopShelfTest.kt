@@ -79,41 +79,71 @@ class TopShelfTest {
     }
 
     @Test
-    fun aChosenSectionShowsOnlyWhileItHasCards() {
-        val sections = listOf(recent, trending)
-        val items = mapOf(recent.key to listOf(item("a")), trending.key to emptyList())
-        assertEquals(recent, ShelfChoice.resolve(ShelfChoice.section(recent), sections, items, null))
-        // Empty, or gone: the wallpaper.
-        assertNull(ShelfChoice.resolve(ShelfChoice.section(trending), sections, items, null))
-        assertNull(ShelfChoice.resolve(ShelfChoice.section(other), sections, items, null))
-        assertNull(ShelfChoice.resolve(ShelfChoice.WALLPAPER, sections, items, "com.layoute.cinema"))
-        assertNull(ShelfChoice.resolve("garbage", sections, items, null))
-    }
-
-    @Test
-    fun followShowsTheFocusedAppsFirstSectionWithCards() {
+    fun followShowsTheFocusedAppsShelfAndTheWallpaperElsewhere() {
         val sections = listOf(recent, trending, other)
-        val items = mapOf(recent.key to emptyList(), trending.key to listOf(item("t")), other.key to listOf(item("o")))
-        assertEquals(trending, ShelfChoice.resolve(ShelfChoice.FOLLOW, sections, items, "com.layoute.cinema"))
-        assertEquals(other, ShelfChoice.resolve(ShelfChoice.FOLLOW, sections, items, "com.example.tv"))
-        assertNull(ShelfChoice.resolve(ShelfChoice.FOLLOW, sections, items, "com.some.app"))
-        assertNull(ShelfChoice.resolve(ShelfChoice.FOLLOW, sections, items, null))
+        val items = mapOf(recent.key to listOf(item("r")), trending.key to listOf(item("t")), other.key to listOf(item("o")))
+        assertEquals(recent, ShelfChoice.resolve(true, sections, items, "com.layoute.cinema", emptyMap()))
+        assertEquals(other, ShelfChoice.resolve(true, sections, items, "com.example.tv", emptyMap()))
+        assertNull(ShelfChoice.resolve(true, sections, items, "com.some.app", emptyMap()))
+        assertNull(ShelfChoice.resolve(true, sections, items, null, emptyMap()))
+        // Off: always the wallpaper.
+        assertNull(ShelfChoice.resolve(false, sections, items, "com.layoute.cinema", emptyMap()))
     }
 
     @Test
-    fun optionsAndCycling() {
+    fun theSectionLastChosenForAnAppIsKeptWhileItHasCards() {
         val sections = listOf(recent, trending)
-        assertEquals(listOf(ShelfChoice.WALLPAPER), ShelfChoice.options(sections, emptyMap()))
-        val items = mapOf(recent.key to listOf(item("a")), trending.key to listOf(item("b")))
-        val options = ShelfChoice.options(sections, items)
-        assertEquals(listOf(ShelfChoice.WALLPAPER, ShelfChoice.section(recent), ShelfChoice.section(trending), ShelfChoice.FOLLOW), options)
-        assertEquals(ShelfChoice.section(recent), ShelfChoice.next(ShelfChoice.WALLPAPER, options))
-        assertEquals(ShelfChoice.WALLPAPER, ShelfChoice.next(ShelfChoice.FOLLOW, options))
-        // A section no longer offered: on to the first after the wallpaper.
-        assertEquals(ShelfChoice.section(recent), ShelfChoice.next(ShelfChoice.section(other), options))
-        assertEquals(ShelfChoice.WALLPAPER, ShelfChoice.next(ShelfChoice.FOLLOW, listOf(ShelfChoice.WALLPAPER)))
-        assertEquals("com.layoute.cinema/recent", ShelfChoice.sectionKey(ShelfChoice.section(recent)))
-        assertNull(ShelfChoice.sectionKey(ShelfChoice.FOLLOW))
+        val chosen = mapOf("com.layoute.cinema" to "trending")
+        val both = mapOf(recent.key to listOf(item("r")), trending.key to listOf(item("t")))
+        assertEquals(trending, ShelfChoice.resolve(true, sections, both, "com.layoute.cinema", chosen))
+        // Emptied, or gone: the first that has cards.
+        val emptied = mapOf(recent.key to listOf(item("r")), trending.key to emptyList())
+        assertEquals(recent, ShelfChoice.resolve(true, sections, emptied, "com.layoute.cinema", chosen))
+        assertEquals(recent, ShelfChoice.resolve(true, listOf(recent), both, "com.layoute.cinema", chosen))
+        // Nothing anywhere: the wallpaper.
+        assertNull(ShelfChoice.resolve(true, sections, mapOf(recent.key to emptyList(), trending.key to emptyList()), "com.layoute.cinema", chosen))
+    }
+
+    @Test
+    fun anAppsTabsAreItsSectionsWithCardsInItsOrder() {
+        val sections = listOf(recent, other, trending)
+        val items = mapOf(recent.key to listOf(item("r")), trending.key to listOf(item("t")), other.key to listOf(item("o")))
+        assertEquals(listOf(recent, trending), ShelfChoice.sectionsOf("com.layoute.cinema", sections, items))
+        assertEquals(listOf(trending), ShelfChoice.sectionsOf("com.layoute.cinema", sections, items - recent.key))
+        assertTrue(ShelfChoice.sectionsOf(null, sections, items).isEmpty())
+    }
+
+    @Test
+    fun posterColumnsAreReadWhenThere() {
+        val c = MatrixCursor(arrayOf("key", "title", "intent_uri", "backdrop_uri", "logo_uri", "summary")).apply {
+            addRow(arrayOf<Any?>("a", "第五波", "intent:#Intent;end", "content://x/image/b.img", "content://x/image/l.png", "外星人入侵。"))
+            addRow(arrayOf<Any?>("b", "急诊室的奇迹", "intent:#Intent;end", null, null, ""))
+        }
+        val read = ShelfCursors.items(c, 20)
+        assertEquals("content://x/image/b.img", read[0].backdropUri)
+        assertEquals("content://x/image/l.png", read[0].logoUri)
+        assertEquals("外星人入侵。", read[0].summary)
+        assertNull(read[1].backdropUri)
+        assertNull(read[1].logoUri)
+        assertNull(read[1].summary)
+    }
+
+    @Test
+    fun anOlderSourceWithoutThePosterColumnsStillReads() {
+        val c = MatrixCursor(arrayOf("key", "title", "intent_uri")).apply { addRow(arrayOf<Any?>("a", "t", "intent:#Intent;end")) }
+        val read = ShelfCursors.items(c, 20).single()
+        assertNull(read.backdropUri)
+        assertNull(read.logoUri)
+        assertNull(read.summary)
+    }
+
+    @Test
+    fun picturesAreReadOnlyFromTheSourcesOwnAuthority() {
+        assertEquals("com.layoute.cinema.topshelf", ShelfDecode.own(flick, "content://com.layoute.cinema.topshelf/image/a.img")?.authority)
+        assertNull(ShelfDecode.own(flick, "content://com.android.contacts/contacts"))
+        assertNull(ShelfDecode.own(flick, "file:///sdcard/a.jpg"))
+        assertNull(ShelfDecode.own(flick, "https://example.com/a.jpg"))
+        assertNull(ShelfDecode.own(flick, null))
     }
 
     @Test

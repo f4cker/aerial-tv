@@ -135,8 +135,12 @@
     <string name="st_clock_large">大</string>
     <string name="st_clock_size_hint">小：时间和天气在角上一行小字。大：屏幕上方一个大时钟，上面是日期，下面是天气。</string>
     <string name="top_shelf">顶部内容</string>
-    <string name="top_shelf_hint">第一排上方显示壁纸，或某个 App 提供的内容。「跟随焦点」：焦点在第一排哪个 App 上，就显示它的内容。</string>
-    <string name="top_shelf_wallpaper">壁纸</string>
+    <string name="top_shelf_hint">焦点在第一排某个提供内容的 App 上时，上方显示它的内容，和 Apple TV 一样。其他时候和关闭时是壁纸。</string>
+    <string name="top_shelf_style">样式</string>
+    <string name="top_shelf_style_hint">全屏海报：当前条目铺满屏幕，带简介。卡片行：壁纸上一排图片。</string>
+    <string name="top_shelf_poster">全屏海报</string>
+    <string name="top_shelf_cards">卡片行</string>
+    <string name="top_shelf_open">打开</string>
     <string name="top_shelf_follow">跟随焦点</string>
     <string name="st_clock_hours">时间格式</string>
     <string name="st_clock_hours_system">跟随电视</string>

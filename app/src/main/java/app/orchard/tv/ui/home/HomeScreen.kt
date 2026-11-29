@@ -78,7 +78,11 @@ import app.orchard.tv.WallpaperFocus
 import app.orchard.tv.R
 import app.orchard.tv.settings.AerialSettings
 import app.orchard.tv.settings.Restricted
+import app.orchard.tv.settings.ShelfStyle
 import app.orchard.tv.shelf.ShelfChoice
+import app.orchard.tv.shelf.ShelfItem
+import app.orchard.tv.shelf.ShelfPictures
+import app.orchard.tv.shelf.ShelfSection
 import app.orchard.tv.shelf.TopShelf
 import androidx.compose.runtime.mutableIntStateOf
 import app.orchard.tv.guard.KidsWatch
@@ -282,6 +286,9 @@ private const val HOME_SHOT_AFTER_MS = 450L
 /** How often that picture is taken again while Control Center stays open, for the clock. */
 private const val HOME_SHOT_EVERY_MS = 30_000L
 
+/** How long the top shelf's poster shows one title before the next, while its app's tile is focused. */
+private const val POSTER_TURN_MS = 8_000L
+
 @Composable
 fun HomeScreen(
     vm: HomeViewModel,
@@ -323,30 +330,64 @@ fun HomeScreen(
     val kidsLock = if (Restricted.active) Restricted.lock else null
     val gridEnabled = overlay == Overlay.None && kidsLock == null
 
-    // Another app's top shelf over the top row (TopShelfRow), when one is chosen and has cards, or
-    // in Follow, when the focused tile's app has one. Never in Kids and Elders mode: its cards
-    // open into apps the mode may keep shut.
-    val focusedEntry = apps.getOrNull(focusedIndex)
+    // Another app's top shelf over the top row while its tile there is focused, as on Apple TV
+    // (ShelfChoice): full screen (PosterFront, PosterBackdrop) or a row of cards (TopShelfRow).
+    // Never in Kids and Elders mode: it opens into apps the mode may keep shut.
+    val focusedEntry = apps.getOrNull(focusedIndex)?.takeIf { focusedIndex < columns }
     val focusedPkg = focusedEntry?.takeIf { it.folder == null && it.source == null && it.shortcut == null }?.packageName
     val shelfSection = if (Restricted.active || apps.isEmpty()) null
-        else ShelfChoice.resolve(AerialSettings.topShelf, TopShelf.sections, TopShelf.items, focusedPkg)
+        else ShelfChoice.resolve(AerialSettings.topShelf, TopShelf.sections, TopShelf.items, focusedPkg, AerialSettings.shelfSections)
     val shelfItems = shelfSection?.let { TopShelf.items[it.key] }.orEmpty()
+    val shelfTabs = ShelfChoice.sectionsOf(shelfSection?.source?.pkg, TopShelf.sections, TopShelf.items)
+    val posterStyle = AerialSettings.topShelfStyle == ShelfStyle.Poster
     val shelfRequesters = remember { HashMap<Int, FocusRequester>() }
     fun shelfRequester(index: Int) = shelfRequesters.getOrPut(index) { FocusRequester() }
-    // Focus is on a card (or went up to the pill from one): Down, Back and an overlay closing come back here.
+    val tabRequesters = remember { HashMap<String, FocusRequester>() }
+    fun tabRequester(s: ShelfSection) = tabRequesters.getOrPut(s.key) { FocusRequester() }
+    // Focus is on the shelf (or went up to the pill from it): Down, Back and an overlay closing come back here.
     var onShelf by remember { mutableStateOf(false) }
+    // The card focused, or the title the poster shows.
     var shelfIndex by remember { mutableIntStateOf(0) }
     LaunchedEffect(shelfSection?.key) { shelfIndex = 0 }
+    /** Where focus goes on the shelf: the poster's Open button, or the card last focused. */
+    fun shelfContent(): FocusRequester = shelfRequester(if (posterStyle) 0 else shelfIndex.coerceIn(0, (shelfItems.size - 1).coerceAtLeast(0)))
+    /** Up from the shelf: its tabs, where it has more than one section, else the pill. */
+    fun shelfUp(): FocusRequester = shelfSection?.takeIf { shelfTabs.size > 1 }?.let(::tabRequester) ?: pillRequester
+
+    // The poster's picture: read in the background (ShelfPictures), the next one read ahead. The
+    // poster comes in once the first is read (or could not be), never half-made.
+    var posterImage by remember { mutableStateOf<ImageBitmap?>(null) }
+    var posterRead by remember { mutableStateOf(false) }
+    val posterItem = if (posterStyle) shelfItems.getOrNull(shelfIndex) else null
+    LaunchedEffect(shelfSection?.key, posterItem) {
+        val section = shelfSection ?: return@LaunchedEffect
+        val item = posterItem ?: return@LaunchedEffect
+        posterImage = ShelfPictures.backdrop(appContext, section.source, item, Wallpapers.screenW, Wallpapers.screenH)
+        posterRead = true
+        shelfItems.getOrNull((shelfIndex + 1) % shelfItems.size)?.takeIf { it !== item }
+            ?.let { ShelfPictures.backdrop(appContext, section.source, it, Wallpapers.screenW, Wallpapers.screenH) }
+    }
     val shelfIn = animateFloatAsState(
-        if (shelfSection != null) 1f else 0f,
-        if (reduced) snap() else tween(300, easing = Motion.EaseOut), label = "shelf-in",
+        if (shelfSection != null && (!posterStyle || posterRead)) 1f else 0f,
+        if (reduced) snap() else tween(if (posterStyle) 450 else 300, easing = Motion.EaseOut), label = "shelf-in",
     )
     val shelfShown by remember { derivedStateOf { shelfIn.value > 0.01f } }
+    // Gone and faded: its pictures go too (a full-screen bitmap each).
+    LaunchedEffect(shelfSection == null, shelfShown) {
+        if (shelfSection == null && !shelfShown) {
+            posterImage = null
+            posterRead = false
+            ShelfPictures.clear()
+        }
+    }
     // Fading out, the section that was there.
-    val lastShelf = remember { arrayOf<Pair<app.orchard.tv.shelf.ShelfSection, List<app.orchard.tv.shelf.ShelfItem>>?>(null) }
-    if (shelfSection != null && shelfItems.isNotEmpty()) lastShelf[0] = shelfSection to shelfItems
+    val lastShelf = remember { arrayOf<Triple<ShelfSection, List<ShelfItem>, List<ShelfSection>>?>(null) }
+    if (shelfSection != null && shelfItems.isNotEmpty()) lastShelf[0] = Triple(shelfSection, shelfItems, shelfTabs)
     val drawnShelf = if (shelfSection != null || shelfShown) lastShelf[0] else null
-    val shelfFocusable = shelfSection != null && gridEnabled
+    val shelfFocusable = shelfSection != null && gridEnabled && shelfShown
+    // Browsing the poster with Left and Right stops it turning by itself, until it goes.
+    var posterManual by remember { mutableStateOf(false) }
+    LaunchedEffect(shelfSection?.source?.pkg) { posterManual = false }
 
     // The aerial wallpaper's film, and how far it shows through.
     val filmCover = remember { Animatable(0f) }
@@ -463,7 +504,7 @@ fun HomeScreen(
         focusAfterOverlay = null
         if (wanted != null) { focusedKey = wanted; pillFocused = false }
         if (wanted == null && onShelf && !pillFocused && shelfSection != null) {
-            if (runCatching { shelfRequester(shelfIndex.coerceAtMost(shelfItems.lastIndex)).requestFocus() }.isSuccess) return@LaunchedEffect
+            if (runCatching { shelfContent().requestFocus() }.isSuccess) return@LaunchedEffect
         }
         val index = apps.indexOfFirst { it.key == focusedKey }
         // A tile that went while the overlay was up (hidden, put in a folder, a folder ungrouped)
@@ -606,6 +647,18 @@ fun HomeScreen(
         }
         val collapsePx = with(density) { metrics.collapse.toPx() }
         val screenW = maxWidth
+        val screenH = maxHeight
+        // The poster turns every 8 s while its app's tile is focused and nothing is over Home.
+        val posterTurns = posterStyle && shelfSection != null && shelfShown && !onShelf && !pillFocused && gridEnabled &&
+            !vm.screensaverVisible && vm.resumed && !inGrid && moving == null && shelfItems.size > 1 && !posterManual
+        LaunchedEffect(posterTurns, shelfIndex, shelfSection?.key) {
+            if (!posterTurns) return@LaunchedEffect
+            delay(POSTER_TURN_MS)
+            shelfIndex = (shelfIndex + 1) % shelfItems.size
+        }
+        // How much of the poster shows: in with the shelf, out as the grid comes up or the screensaver starts.
+        fun posterAlpha() = shelfIn.value * (1f - (toSaver.value * 2f).coerceIn(0f, 1f)) *
+            (1f - (scroll.value / collapsePx * 1.6f).coerceIn(0f, 1f))
 
         // Into the grid as from one row: the first row whole at the top. Two rows go in a row
         // further down, from the second shelf row to the third, so they scroll a row less; scrolled
@@ -675,8 +728,9 @@ fun HomeScreen(
         // its picture stands in under Control Center, and a SurfaceView in a layer that is not
         // drawn cuts no hole in the window, so the paused film showed as the window's black
         // (Xiaomi MiTV-MFTR0, the aerial wallpaper under Control Center).
+        // Under a poster the film is covered whole: it stops.
         val filmMoves = vm.filmFront && !vm.screenOff && overlay == Overlay.None && !vm.screensaverVisible && !pastShelf &&
-            !inGrid && moving == null
+            !inGrid && moving == null && !(posterStyle && shelfSection != null && posterImage != null)
         val sourceInput = Wallpapers.sourceInput
         // Nothing over Home blurs it: a paused film stays (why: at LiveWallpaper below).
         val filmStandsIn = overlay == Overlay.None || overlay is Overlay.ControlCenter || overlay is Overlay.Wallpaper ||
@@ -764,6 +818,10 @@ fun HomeScreen(
             val clip = if (Wallpapers.selectedId == Wallpapers.LIVE) liveFilm.film?.id ?: pictureClip else null
             LaunchedEffect(clip) { Wallpapers.showClipGlass(clip) }
             val clipGlass = Wallpapers.clipGlass?.takeIf { it.first == clip }?.second
+            // Under a whole poster the wallpaper is not drawn: still one full-screen draw a frame.
+            Box(Modifier.fillMaxSize().graphicsLayer {
+                alpha = if (posterStyle && posterImage != null && posterAlpha() > 0.999f) 0f else 1f
+            }) {
             HomeBackground(
                 // The chosen wallpaper; in "Follow App" mode, light from the focused app.
                 backdrop = Wallpapers.backdrop ?: ambientApp?.art?.backdrop,
@@ -789,6 +847,8 @@ fun HomeScreen(
                 glassAwaitsStop = Wallpapers.selectedId == Wallpapers.LIVE && clipGlass == null,
                 gridGlass = clipGlass,
             )
+            }
+            if (posterStyle && drawnShelf != null) Box(Modifier.diagLayer("shelf")) { PosterBackdrop(posterImage) { posterAlpha() } }
 
             // Before Android 7 there is no picture of Home under Control Center (issue #466), so the
             // GPU draws every tile again under the panel each frame. Lite there once let the clock and
@@ -836,31 +896,80 @@ fun HomeScreen(
                     )
                 }
 
-                drawnShelf?.let { (section, items) ->
-                    val bottom = metrics.topRowY - if (plate != null) PlatePadV + 6.dp else 14.dp
-                    val shelfMetrics = remember(screenW, bottom) { ShelfMetrics(screenW, bottom) }
-                    TopShelfRow(
-                        section = section,
-                        items = items,
-                        metrics = shelfMetrics,
-                        margin = metrics.margin,
-                        enabled = shelfFocusable && !inGrid,
-                        requester = ::shelfRequester,
-                        down = { focusedKey?.takeIf { k -> apps.indexOfFirst { it.key == k } in 0 until columns }?.let(::requester) ?: apps.firstOrNull()?.key?.let(::requester) },
-                        up = pillRequester,
-                        alpha = {
-                            shelfIn.value * (1f - (toSaver.value * 2f).coerceIn(0f, 1f)) *
-                                (1f - (scroll.value / collapsePx * 1.6f).coerceIn(0f, 1f))
-                        },
-                        onFocused = { i ->
-                            shelfIndex = i
-                            onShelf = true
-                            pillFocused = false
-                        },
-                        focusedIndex = shelfIndex,
-                        onOpen = onOpen,
-                        modifier = Modifier.diagLayer("shelf").offset { IntOffset(0, -lift.roundToInt()) },
-                    )
+                drawnShelf?.let { (section, items, tabs) ->
+                    val enabled = shelfFocusable && !inGrid
+                    val header: @Composable () -> Unit = {
+                        ShelfTabs(
+                            tabs = tabs,
+                            selected = section,
+                            enabled = enabled,
+                            requester = ::tabRequester,
+                            up = { pillRequester },
+                            down = ::shelfContent,
+                            onFocused = { tab ->
+                                AerialSettings.chooseShelfSection(tab.source.pkg, tab.id)
+                                onShelf = true
+                                pillFocused = false
+                            },
+                        )
+                    }
+                    if (posterStyle) {
+                        val bottom = metrics.topRowY - if (plate != null) PlatePadV + 18.dp else 24.dp
+                        val index = shelfIndex.coerceIn(0, items.lastIndex)
+                        PosterFront(
+                            section = section,
+                            item = items[index],
+                            index = index,
+                            count = items.size,
+                            compact = posterCompact(bottom),
+                            enabled = enabled,
+                            requester = shelfRequester(0),
+                            up = ::shelfUp,
+                            down = { focusedKey?.let(::requester) },
+                            tabs = header,
+                            onFocused = {
+                                onShelf = true
+                                pillFocused = false
+                            },
+                            onStep = { step ->
+                                posterManual = true
+                                shelfIndex = (index + step + items.size) % items.size
+                            },
+                            onOpen = onOpen,
+                            modifier = Modifier
+                                .diagLayer("shelf")
+                                .align(Alignment.BottomStart)
+                                .padding(start = metrics.margin, bottom = (screenH - bottom).coerceAtLeast(0.dp))
+                                .offset { IntOffset(0, -lift.roundToInt()) }
+                                .graphicsLayer {
+                                    alpha = posterAlpha()
+                                    compositingStrategy = CompositingStrategy.ModulateAlpha
+                                },
+                        )
+                    } else {
+                        val bottom = metrics.topRowY - if (plate != null) PlatePadV + 6.dp else 14.dp
+                        val shelfMetrics = remember(screenW, bottom) { ShelfMetrics(screenW, bottom) }
+                        TopShelfRow(
+                            section = section,
+                            items = items,
+                            metrics = shelfMetrics,
+                            margin = metrics.margin,
+                            enabled = enabled,
+                            requester = ::shelfRequester,
+                            down = { focusedKey?.takeIf { k -> apps.indexOfFirst { it.key == k } in 0 until columns }?.let(::requester) ?: apps.firstOrNull()?.key?.let(::requester) },
+                            up = ::shelfUp,
+                            alpha = { posterAlpha() },
+                            header = header,
+                            onFocused = { i ->
+                                shelfIndex = i
+                                onShelf = true
+                                pillFocused = false
+                            },
+                            focusedIndex = shelfIndex,
+                            onOpen = onOpen,
+                            modifier = Modifier.diagLayer("shelf").offset { IntOffset(0, -lift.roundToInt()) },
+                        )
+                    }
                 }
 
                 // The rows below the shelf stay out of sight until Home scrolls to them: in one row
@@ -943,7 +1052,7 @@ fun HomeScreen(
                             showName = plate == null || index >= columns * metrics.shelfRows || plateNames,
                             nameOnPlate = plate != null && index < columns * metrics.shelfRows,
                             // Up from the top row goes to the top shelf's card it last left.
-                            focusTo = if (index < columns && shelfFocusable) ({ up = shelfRequester(shelfIndex.coerceAtMost(shelfItems.lastIndex.coerceAtLeast(0))) }) else null,
+                            focusTo = if (index < columns && shelfFocusable) ({ up = shelfContent() }) else null,
                         )
                     }
                 }
@@ -994,7 +1103,7 @@ fun HomeScreen(
                         val rowEnd = minOf(apps.size, columns) - 1
                         // Up here from a top shelf card: back down to it.
                         if (onShelf && shelfFocusable) {
-                            val card = shelfRequester(shelfIndex.coerceAtMost(shelfItems.lastIndex.coerceAtLeast(0)))
+                            val card = shelfContent()
                             down = card; left = card; right = card
                         } else if (key != null && apps.indexOfFirst { it.key == key } in 0..rowEnd) {
                             down = requester(key); left = requester(key); right = requester(key)

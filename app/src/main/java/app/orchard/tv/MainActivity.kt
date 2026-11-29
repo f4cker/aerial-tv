@@ -407,6 +407,7 @@ class MainActivity : ComponentActivity() {
         DiagLog.i("trim memory, level $level")
         Wallpapers.trimMemory()
         TileFaces.trimMemory()
+        app.orchard.tv.shelf.ShelfPictures.clear()
     }
 
     override fun onDestroy() {

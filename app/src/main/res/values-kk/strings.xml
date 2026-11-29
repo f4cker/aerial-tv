@@ -128,8 +128,12 @@
     <string name="st_clock_large">Үлкен</string>
     <string name="st_clock_size_hint">«Кіші» уақыт пен ауа райын бұрышта бір жолда көрсетеді. «Үлкен» экранның жоғарғы жағына үлкен сағатты, оның үстіне күнді, астына ауа райын қояды.</string>
     <string name="top_shelf">Жоғарғы сөре</string>
-    <string name="top_shelf_hint">Жоғарғы қатардың үстінде: тұсқағаз немесе қолданба ұсынатын мазмұн. «Фокус бойынша» — жоғарғы қатарда таңдалған қолданбаның сөресі.</string>
-    <string name="top_shelf_wallpaper">Тұсқағаз</string>
+    <string name="top_shelf_hint">Жоғарғы қатарда сөресі бар қолданба таңдалғанда, қатардың үстінде Apple TV-дегідей оның сөресі көрсетіледі. Басқа кезде және өшірулі болса — тұсқағаз.</string>
+    <string name="top_shelf_style">Мәнері</string>
+    <string name="top_shelf_style_hint">Постер: таңдалғаны толық экранда, сипаттамасымен. Карталар: тұсқағаз үстінде суреттер қатары.</string>
+    <string name="top_shelf_poster">Постер</string>
+    <string name="top_shelf_cards">Карталар</string>
+    <string name="top_shelf_open">Ашу</string>
     <string name="top_shelf_follow">Фокус бойынша</string>
     <string name="st_clock_hours">Уақыт пішімі</string>
     <string name="st_clock_hours_system">ТД сияқты</string>

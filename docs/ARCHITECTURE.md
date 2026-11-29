@@ -123,18 +123,19 @@ site/update/                        电视升级页二维码打开的页面：�
 - **内存**：`onTrimMemory`（RUNNING_LOW 及以上、后台级别，不含每次离开桌面的 UI_HIDDEN）丢掉壁纸缩略图和聚焦尺寸的磁贴面。
 - **诊断报告的 `Frames` 一行**（Android 7+，`FrameStats`，FrameMetrics）：启动 5 秒后的最近 600 帧的中位数、p90、p99、最慢，用户报卡顿时带着自己电视的数字。
 
-## 顶部展示（Top Shelf，shelf/TopShelf.kt、ui/home/TopShelfRow.kt）
+## 顶部展示（Top Shelf，shelf/、ui/home/TopShelfPoster.kt、TopShelfRow.kt）
 
-仿 tvOS 的 Top Shelf：第一排上方原本是壁纸和时钟，可以换成别的 App 提供的一排卡片。
+仿 Apple TV 的 Top Shelf：焦点在第一排某个提供内容的 App 磁贴上时，第一排上方显示这个 App 的内容；焦点在别的 App 上、或功能关闭时，壁纸（含动态壁纸、航拍）完全原样。
 
-- **数据来源**：任何 App 声明一个 exported ContentProvider，intent-filter 带 action `app.orchard.tv.action.TOP_SHELF`（manifest 的 `<queries>` 里有这条，保证可见）。`content://<authority>/sections` 返回 `section_id, title`（按提供方的顺序）；`content://<authority>/items?section=<id>` 返回 `key, title, subtitle, image_uri, progress（千分比）, intent_uri`。提供方对 `content://<authority>` 调 notifyChange，Aerial 用 ContentObserver 收到后等 400 ms 再整体重读。Home 每次加载 App（`HomeViewModel.reload`）时重新发现提供方。
-- **只在后台读**：查询、解图（裁成 16:9、按屏宽 1/4 解码）都在 `Dispatchers.IO`；卡片的连续圆角面（静止和聚焦两种尺寸）由 `TileFaces.prepareAt` 在 `Dispatchers.Default` 做好之后才显示卡片，主线程不烘焙。每个 section 最多 20 张。提供方没装、被卸载、查询抛异常、返回空，都只是回到壁纸。
-- **安全**：只读 `content://<同一 authority>/…` 的图片，不替别的 App 借用 Aerial 的读权限；点卡片时 `Intent.parseUri` 后要求 `component.packageName` 等于提供方包名，清掉 selector、clipData 和所有 grant URI 权限 flag，否则不打开（`ShelfLaunch`，有单测）。儿童与长辈模式下不显示。
-- **选项**（`AerialSettings.topShelf`，个性化 → 主屏幕「顶部内容」）：壁纸（默认，原样）/ 每个有内容的 section（「App 名 · section 名」）/ 跟随焦点（焦点在第一排某个提供方 App 的磁贴上时显示它第一个有内容的 section，否则壁纸）。选中的 section 消失或为空时回到壁纸（`ShelfChoice.resolve`）。`ConfigReceiver --es top_shelf wallpaper|follow|section:<包名>/<section_id>`。
-- **快捷切换**：控制中心里「顶部内容」一行，每按一次 OK 换到下一个选项，面板不关，背后的主页截图（`homeShot`）随之重拍，能直接看到效果。没放在 shelf 标题旁：选了壁纸时那里什么都没有，按钮要么常驻（改变默认外观），要么回不来；控制中心是「Menu/上到状态按钮再 OK」一步就到的地方，和其他快捷开关同处。
-- **焦点**：卡片就是 `AppTile`（同样的放大、白框、阴影、连续圆角，名字常显略暗，加副标题和底部进度条）。左右用显式的 `focusProperties` 在卡片间移动，最后一张右键 `Cancel`（同 #211），第一张左键 `Cancel`；整排随焦点横向滚动。第一排的磁贴上键到 shelf 上次的卡片；shelf 下键回到上来时的那个磁贴，上键到状态按钮，状态按钮下/左/右再回到这张卡片（同 #703 #1215 的做法）。焦点在卡片上时 Back 回第一排（不启动屏保），Menu 打开控制中心（卡片没有菜单）。浮层关闭后焦点回到卡片。
-- **大时钟让位**：shelf 占的正是大时钟的位置，显示 shelf 时大时钟淡出，时间进状态按钮（和进网格时一样，不会同时出现两个时间）；小时钟在一行角上，不冲突，不动。进屏保时 shelf 随 `toSaver` 淡出，大时钟照常回来带进屏保。进网格时 shelf 和时钟一样按滚动淡出。
-- **位置和尺寸**（`ShelfMetrics`）：从第一排底板（没底板时第一排）上沿往上排：名字和副标题 70dp、卡片、标题 44dp，卡片按 4/5/6 列的磁贴宽度里第一个放得下（标题不进状态按钮下方 66dp）的取。单排时是 4 列大小，双排时是 6 列。
+- **数据来源**：任何 App 声明一个 exported ContentProvider，intent-filter 带 action `app.orchard.tv.action.TOP_SHELF`（manifest 的 `<queries>` 里有这条）。`content://<authority>/sections` 返回 `section_id, title`（按提供方的顺序）；`content://<authority>/items?section=<id>` 返回 `key, title, subtitle, image_uri, progress（千分比）, intent_uri`，可选 `backdrop_uri`（大剧照）、`logo_uri`（透明 PNG 片名）、`summary`（旧版没有这三列，按 `getColumnIndex` 判断）。提供方对 `content://<authority>` 调 notifyChange，Aerial 用 ContentObserver 收到后等 400 ms 再整体重读；Home 每次加载 App（`HomeViewModel.reload`）时重新发现提供方。
+- **设置**（个性化 → 主屏幕，只在有提供方时出现）：「顶部内容：跟随焦点（默认）/ 关」（`AerialSettings.topShelf`），「样式：全屏海报（默认）/ 卡片行」（`topShelfStyle`）。控制中心有一行「顶部内容」，按 OK 在跟随焦点和关之间切换（想临时回到纯壁纸时一步就到，面板背后的主页截图随之重拍）；样式是设一次就不动的外观，只放在个性化里。`ConfigReceiver --ez top_shelf true|false`、`--es top_shelf_style poster|cards`。
+- **分区**：在 shelf 里切换。内容上方是「App 名 + 分区标签」（只有一个分区时只写名字），从海报的「打开」按钮或卡片按上到标签，左右移到哪个标签就显示哪个分区，按下回到内容，再按上到状态按钮。每个 App 上次看的分区记在 `AerialSettings.shelfSections`（按包名）；那个分区空了就显示第一个有内容的（`ShelfChoice.resolve`，有单测）。
+- **全屏海报**（仿 tvOS 的 TV App）：当前条目的大剧照（`backdrop_uri`，没有就用 `image_uri`）铺满原来壁纸的位置，下方和左侧的压暗、顶部一点压暗在解码时用 CPU 烘焙进图里（不在每帧画渐变）；左侧是 Logo（没有就用大号片名）、副标题、简介（2–3 行）、进度条、「打开」按钮和条目指示点。焦点停在第一排这个 App 的磁贴上时每 8 秒换一张（`POSTER_TURN_MS`，新图在旧图上 600 ms 淡入，文字 400 ms 交叉淡化）；按上进入「打开」按钮，左右切条目并停止自动轮换（直到焦点离开这个 App），OK 打开，Back 或下回第一排。
+  - 性能：剧照按屏幕像素（`Wallpapers.screenW/H`）降采样解码，在 IO 线程逐张读，`ShelfPictures` 最多留 3 张（当前、下一张预读、正在淡出的那张），shelf 消失或 `onTrimMemory` 时清掉。海报完全显示时壁纸那一层（`HomeBackground`，含底板）不画，每帧仍只有一次全屏绘制；动态壁纸的影片在海报下面暂停。
+- **卡片行**：卡片就是 `AppTile`（同样的放大、白框、阴影、连续圆角，名字常显略暗，加副标题和底部进度条），图在 IO 线程解码，圆角面由 `TileFaces.prepareAt` 在后台做好才显示。左右在卡片间移动，两端 `Cancel`（同 #211），整排随焦点横向滚动。
+- **焦点**：第一排磁贴上键到 shelf（海报的「打开」或上次的卡片）；shelf 下键回到上来时的磁贴，Back 也回第一排（不启动屏保），Menu 打开控制中心。状态按钮是从 shelf 上来的时，下/左/右回到 shelf（同 #703 #1215 的做法）。浮层关闭后焦点回到 shelf。
+- **大时钟让位**：shelf 占的是大时钟的位置，显示 shelf 时大时钟淡出，时间进状态按钮（同进网格时，不会同时出现两个时间）；小时钟不冲突，不动。进屏保、进网格时 shelf 淡出。
+- **安全**：图片只读 `content://<同一 authority>/…`，不替别的 App 借用 Aerial 的读权限；点开时 `Intent.parseUri` 后要求 `component.packageName` 等于提供方包名，清掉 selector、clipData 和 grant URI 权限 flag，否则不打开（`ShelfLaunch`，有单测）。儿童与长辈模式下不显示。
 - **验证**：Android TV 模拟器（API 34，1080p）+ 带 provider 的 Flick；还没在真电视上测帧耗时。
 
 ## 磁贴图（TileArt）

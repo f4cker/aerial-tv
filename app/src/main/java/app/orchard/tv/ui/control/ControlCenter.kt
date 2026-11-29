@@ -1,8 +1,6 @@
 package app.orchard.tv.ui.control
 
-import app.orchard.tv.shelf.ShelfChoice
 import app.orchard.tv.shelf.TopShelf
-import app.orchard.tv.ui.home.shelfChoiceLabel
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.heightIn
@@ -396,15 +394,15 @@ private fun MainPage(
             focusRequester = personalizeFocus,
             onClick = { vm.overlay = Overlay.Wallpaper() },
         )
-        // The top shelf, switched in place: each press the next choice, which shows on Home behind
-        // the panel. Not in Kids and Elders mode, which shows none.
-        val shelfOptions = ShelfChoice.options(TopShelf.sections, TopShelf.items)
-        if (shelfOptions.size > 1 && !Restricted.active) {
+        // The top shelf on or off, in place: the one choice worth a quick switch (guests, a plain
+        // Home for a while); its style is set once, in Personalize. Not in Kids and Elders mode,
+        // which shows none.
+        if (TopShelf.sections.isNotEmpty() && !Restricted.active) {
             MenuRow(
                 Glyph.Switches,
                 stringResource(R.string.top_shelf),
-                onClick = { AerialSettings.chooseTopShelf(ShelfChoice.next(AerialSettings.topShelf, shelfOptions)) },
-                trailing = shelfChoiceLabel(AerialSettings.topShelf),
+                onClick = { AerialSettings.chooseTopShelf(!AerialSettings.topShelf) },
+                trailing = stringResource(if (AerialSettings.topShelf) R.string.top_shelf_follow else R.string.st_off),
             )
         }
         // What the TV opens when switched on: easy to forget, and puzzling when it happens.
