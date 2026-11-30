@@ -163,9 +163,20 @@ private const val DRIFT_MS = 20_000
  * it would anyway, no second picture and no shader. Once, over [DRIFT_MS], then it holds, so the
  * screen goes still again (AGENTS.md: no animation runs on and on while Home sits idle). Not on
  * a low-end TV (Effects: Lite), where it is one more full-screen draw each frame for that time.
+ *
+ * A trailer playing ([trailer], PosterTrailer) shows through as the picture fades, then [shade]
+ * comes in over it: one after the other, never both drawn in a frame.
  */
 @Composable
-internal fun PosterBackdrop(image: ImageBitmap?, fades: Boolean, drift: Boolean, alpha: () -> Float) {
+internal fun PosterBackdrop(
+    image: ImageBitmap?,
+    fades: Boolean,
+    drift: Boolean,
+    alpha: () -> Float,
+    /** How far a trailer shows through instead (PosterTrailer), 0..1; its shading then over it. */
+    trailer: () -> Float = { 0f },
+    shade: ImageBitmap? = null,
+) {
     // Without [fades] (a low-end TV) the new picture replaces the old in one frame.
     Dissolve(image, durationMs = if (fades) 600 else 0, easing = Motion.EaseOut, modifier = Modifier.fillMaxSize(), label = "poster") { bmp ->
         val moved = remember(bmp) { Animatable(0f) }
@@ -177,7 +188,7 @@ internal fun PosterBackdrop(image: ImageBitmap?, fades: Boolean, drift: Boolean,
         }
         if (bmp != null) Canvas(
             Modifier.fillMaxSize().graphicsLayer {
-                this.alpha = alpha()
+                this.alpha = alpha() * PosterTrailerState.backdropAlpha(trailer())
                 compositingStrategy = CompositingStrategy.ModulateAlpha
                 val m = moved.value
                 // Grown about the middle by 6% at most, so the 2% it moves never shows an edge.
@@ -188,6 +199,16 @@ internal fun PosterBackdrop(image: ImageBitmap?, fades: Boolean, drift: Boolean,
         ) {
             drawImage(bmp, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()), filterQuality = FilterQuality.Low)
         }
+    }
+    // Over the trailer the picture's shading comes back, so the text keeps it under it: one
+    // full-screen draw, as the picture was, and only once the picture is gone (shadeAlpha).
+    if (shade != null) Canvas(
+        Modifier.fillMaxSize().graphicsLayer {
+            this.alpha = alpha() * PosterTrailerState.shadeAlpha(trailer())
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+        },
+    ) {
+        drawImage(shade, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()), filterQuality = FilterQuality.Low)
     }
 }
 

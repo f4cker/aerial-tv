@@ -78,6 +78,15 @@ enum class ShelfStyle(val key: String) {
     }
 }
 
+/** What the full-screen poster shows of a title (AerialSettings.topShelfMotion): its picture, or its trailer after it. */
+enum class ShelfMotion(val key: String) {
+    Still("still"), Trailer("trailer");
+
+    companion object {
+        fun of(key: String?) = entries.firstOrNull { it.key == key } ?: Trailer
+    }
+}
+
 /** Aerial's own preferences. Compose state, written on the main thread only. */
 object AerialSettings {
     private const val PREFS = "settings"
@@ -173,6 +182,15 @@ object AerialSettings {
 
     /** How a top shelf shows: the focused title full screen, or a row of cards. */
     var topShelfStyle by mutableStateOf(ShelfStyle.Poster); private set
+
+    /**
+     * On the poster, a title's trailer after a few seconds of its picture, where its app has one
+     * (ShelfTrailers, PosterTrailer); never on a low-end TV ([lite]).
+     */
+    var topShelfMotion by mutableStateOf(ShelfMotion.Trailer); private set
+
+    /** The trailer's sound, and then only with the poster opened: muted on the top row always. */
+    var topShelfSound by mutableStateOf(false); private set
 
     /** The section last chosen on each app's top shelf, by package. */
     var shelfSections by mutableStateOf<Map<String, String>>(emptyMap()); private set
@@ -277,6 +295,8 @@ object AerialSettings {
         largeClock = prefs.getBoolean("large_clock", false)
         topShelf = prefs.getBoolean("top_shelf_on", true)
         topShelfStyle = ShelfStyle.of(prefs.getString("top_shelf_style", null))
+        topShelfMotion = ShelfMotion.of(prefs.getString("top_shelf_motion", null))
+        topShelfSound = prefs.getBoolean("top_shelf_sound", false)
         shelfSections = prefs.getStringSet("top_shelf_sections", null).orEmpty()
             .mapNotNull { it.split('/', limit = 2).takeIf { p -> p.size == 2 } }.associate { (pkg, id) -> pkg to id }
         clockHours = ClockHours.of(prefs.getString("clock_hours", null))
@@ -387,6 +407,16 @@ object AerialSettings {
     fun chooseTopShelfStyle(style: ShelfStyle) {
         topShelfStyle = style
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putString("top_shelf_style", style.key) }
+    }
+
+    fun chooseTopShelfMotion(motion: ShelfMotion) {
+        topShelfMotion = motion
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putString("top_shelf_motion", motion.key) }
+    }
+
+    fun chooseTopShelfSound(on: Boolean) {
+        topShelfSound = on
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean("top_shelf_sound", on) }
     }
 
     fun chooseShelfSection(pkg: String, id: String) {

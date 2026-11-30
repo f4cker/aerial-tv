@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -81,12 +82,15 @@ import app.orchard.tv.WallpaperFocus
 import app.orchard.tv.R
 import app.orchard.tv.settings.AerialSettings
 import app.orchard.tv.settings.Restricted
+import app.orchard.tv.settings.ShelfMotion
 import app.orchard.tv.settings.ShelfStyle
 import app.orchard.tv.shelf.ShelfChoice
 import app.orchard.tv.shelf.ShelfItem
 import app.orchard.tv.shelf.ShelfPictures
 import app.orchard.tv.shelf.ShelfSection
 import app.orchard.tv.shelf.TopShelf
+import app.orchard.tv.shelf.TrailerPhase
+import app.orchard.tv.shelf.trailerPlays
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.layout.onSizeChanged
 import app.orchard.tv.guard.KidsWatch
@@ -432,6 +436,13 @@ fun HomeScreen(
     }
     // Browsing the poster with Left and Right stops it turning by itself, until it goes.
     var posterManual by remember { mutableStateOf(false) }
+    // The poster's trailer (PosterTrailer): the turn waits for it. Stopped at once, its question
+    // and player with it, as Aerial stops (no frame comes then to let it go, rememberStops), and as
+    // an app opens or the screensaver starts, before the window's focus or the next frame say so.
+    val trailers = remember { PosterTrailerState() }
+    val trailerStops = rememberStops { trailers.stop() }
+    LaunchedEffect(vm.screensaverVisible) { if (vm.screensaverVisible) trailers.stop() }
+    val openShelf: (Intent, Rect?) -> Unit = { intent, rect -> trailers.stop(); onOpenShelf(intent, rect) }
     LaunchedEffect(shelfSection?.source?.pkg) { posterManual = false }
 
     // The aerial wallpaper's film, and how far it shows through.
@@ -626,7 +637,7 @@ fun HomeScreen(
         // Handled even when that is turned off: unhandled, Back would close Home itself.
         if (onShelf && !pillFocused) focusApp(lastFocusedIndex.coerceIn(0, columns - 1))
         else if (focusedRow > 0 || scrolled) focusApp(focusedIndex.coerceAtLeast(0) % columns)
-        else if (AerialSettings.backStartsScreensaver) onStartScreensaver()
+        else if (AerialSettings.backStartsScreensaver) { trailers.stop(); onStartScreensaver() }
     }
 
     BoxWithConstraints(
@@ -719,7 +730,7 @@ fun HomeScreen(
         val screenH = maxHeight
         // The poster turns every 8 s while its app's tile is focused and nothing is over Home.
         val posterTurns = posterStyle && shelfSection != null && shelfShown && !onShelf && !pillFocused && gridEnabled &&
-            !vm.screensaverVisible && vm.resumed && !inGrid && moving == null && shelfItems.size > 1 && !posterManual
+            !vm.screensaverVisible && vm.resumed && !inGrid && moving == null && shelfItems.size > 1 && !posterManual && !trailers.busy
         // A plain wait, not an animation: nothing is drawn between turns (the dot of the title
         // showing is long, not filling; the owner, 2026-11-30), so Home stays still meanwhile.
         LaunchedEffect(posterTurns, shelfItem?.key, shelfSection?.key) {
@@ -812,6 +823,25 @@ fun HomeScreen(
         // Under a poster the film is covered whole: it stops.
         val filmMoves = vm.filmFront && !vm.screenOff && overlay == Overlay.None && !vm.screensaverVisible && !pastShelf &&
             !inGrid && moving == null && !(posterStyle && shelfSection != null && posterImage != null)
+        // The poster's title's trailer, after a few seconds of its picture (shelf/ShelfTrailers), on
+        // the poster only, with focus on its app's tile or up in the poster and nothing else over
+        // Home; never on a low-end TV. Anything else (another title, focus away, an app opening and
+        // taking the window's focus, the screensaver, Home in the background) stops it at once.
+        // There must be a picture to give way: without one the wallpaper would hide the film.
+        val trailerItem = drawnPoster?.takeIf { it.second != null }?.first?.takeIf { item ->
+            item.key == shelfItem?.key && trailerPlays(
+                on = AerialSettings.topShelfMotion == ShelfMotion.Trailer,
+                lite = AerialSettings.lite,
+                poster = posterStyle,
+                trailer = item.trailer,
+                focused = shelfSection != null && !pillFocused,
+                shown = shelfShown && gridEnabled && windowFocused && vm.resumed && !vm.screenOff && !vm.screensaverVisible &&
+                    !inGrid && !pastShelf && moving == null,
+            )
+        }
+        // The wallpaper's film, paused under the poster, lets go of its decoder for it (one video
+        // path on some TVs), and comes back from its picture once the poster goes.
+        val trailerWanted = trailerItem != null
         val sourceInput = Wallpapers.sourceInput
         // Nothing over Home blurs it: a paused film stays (why: at LiveWallpaper below).
         val filmStandsIn = overlay == Overlay.None || overlay is Overlay.ControlCenter || overlay is Overlay.Wallpaper ||
@@ -833,6 +863,7 @@ fun HomeScreen(
                     !AerialFormats.screensaverCarriesWallpaper(appContext),
                 lastInputAt = { vm.lastInputAt },
                 live = liveFilm,
+                yieldDecoder = trailerWanted,
             )
             // Anew for each choice, so another of the owner's videos does not keep the last one's player.
             Wallpapers.isVideo() -> key(Wallpapers.selectedId) {
@@ -845,9 +876,29 @@ fun HomeScreen(
                     lastInputAt = vm.lastInputAt,
                     cover = filmCover,
                     behindApp = !vm.filmFront,
+                    yieldDecoder = trailerWanted,
                 )
             }
-            sourceInput != null -> SourceWallpaper(sourceInput, show = vm.resumed && !vm.screensaverVisible, cover = filmCover)
+            sourceInput != null -> SourceWallpaper(sourceInput, show = vm.resumed && !vm.screensaverVisible && !trailerWanted, cover = filmCover)
+        }
+        PosterTrailer(
+            state = trailers,
+            section = shelfSection,
+            item = trailerItem,
+            sound = AerialSettings.topShelfSound,
+            // Heard only with the poster opened; on the top row always muted.
+            audible = AerialSettings.topShelfSound && posterOpened,
+            fades = shelfFades,
+            stops = trailerStops,
+            decoderFree = { liveFilm.player == null && homeVideo.player == null },
+            onEnded = { key ->
+                val at = shelfItems.indexOfFirst { it.key == key }
+                if (at >= 0 && shelfItems.size > 1) selectShelf(shelfItems[(at + 1) % shelfItems.size], shelfItems)
+            },
+        )
+        // The shading over a trailer: painted once in the background, kept for the next.
+        val trailerShade by produceState<ImageBitmap?>(null, trailerWanted) {
+            if (trailerWanted) value = ShelfPictures.shadeOnly(Wallpapers.screenW, Wallpapers.screenH)
         }
         Box(
             Modifier
@@ -929,7 +980,14 @@ fun HomeScreen(
                 gridGlass = clipGlass,
             )
             }
-            if (posterStyle && drawnShelf != null) Box(Modifier.diagLayer("shelf")) { PosterBackdrop(posterImage, shelfFades, drift = shelfFades && posterOpened) { posterAlpha() } }
+            if (posterStyle && drawnShelf != null) Box(Modifier.diagLayer("shelf")) { PosterBackdrop(
+                posterImage, shelfFades,
+                // Not under a trailer: nothing of the picture shows.
+                drift = shelfFades && posterOpened && trailers.phase != TrailerPhase.Playing,
+                alpha = { posterAlpha() },
+                trailer = { trailers.cover },
+                shade = trailerShade,
+            ) }
 
             // Before Android 7 there is no picture of Home under Control Center (issue #466), so the
             // GPU draws every tile again under the panel each frame. Lite there once let the clock and
@@ -1023,7 +1081,7 @@ fun HomeScreen(
                             },
                             fades = shelfFades,
                             open = { posterOpen },
-                            onOpen = onOpenShelf,
+                            onOpen = openShelf,
                             modifier = Modifier
                                 .diagLayer("shelf")
                                 .align(Alignment.BottomStart)
@@ -1067,7 +1125,7 @@ fun HomeScreen(
                                 pillFocused = false
                             },
                             focusedIndex = items.indexOfFirst { it.key == shelfKey }.coerceAtLeast(0),
-                            onOpen = onOpenShelf,
+                            onOpen = openShelf,
                             modifier = Modifier.diagLayer("shelf").offset { IntOffset(0, -lift.roundToInt()) },
                         )
                     }
@@ -1108,7 +1166,7 @@ fun HomeScreen(
                                 val mover = moving
                                 if (mover == null) {
                                     val folder = app.folder
-                                    if (folder == null) onLaunch(app, bounds)
+                                    if (folder == null) { trailers.stop(); onLaunch(app, bounds) }
                                     else {
                                         // Closing the folder comes back to its tile.
                                         focusAfterOverlay = app.key
@@ -1422,6 +1480,7 @@ fun HomeScreen(
             onUpdate = { vm.overlay = Overlay.ControlCenter(CcPage.Update) },
             onStartScreensaver = {
                 vm.overlay = Overlay.None
+                trailers.stop()
                 onStartScreensaver()
             },
             onPin = { on ->

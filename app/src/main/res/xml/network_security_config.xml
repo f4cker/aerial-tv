@@ -8,7 +8,10 @@
      films over HTTP from the start (see AerialSaver), which is why cleartext stays allowed.
 
      The weather and location services use Let's Encrypt, whose root older TVs do not trust; they
-     serve the same over HTTP, and Weather falls back to that. -->
+     serve the same over HTTP, and Weather falls back to that.
+
+     A top shelf source may relay a trailer from this TV itself (http://127.0.0.1:<port>/..., the
+     only HTTP address shelf/ShelfTrailers accepts): that never leaves the TV. -->
 <network-security-config>
     <domain-config cleartextTrafficPermitted="true">
         <domain includeSubdomains="false">sylvan.apple.com</domain>
@@ -23,5 +26,8 @@
         <domain includeSubdomains="false">ipinfo.io</domain>
         <domain includeSubdomains="false">ipwho.is</domain>
         <domain includeSubdomains="false">ipv4.icanhazip.com</domain>
+    </domain-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
     </domain-config>
 </network-security-config>

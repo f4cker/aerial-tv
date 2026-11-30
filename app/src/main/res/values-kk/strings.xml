@@ -135,6 +135,14 @@
     <string name="top_shelf_cards">Карталар</string>
     <string name="top_shelf_open">Ашу</string>
     <string name="top_shelf_follow">Фокус бойынша</string>
+    <string name="top_shelf_motion">Постер</string>
+    <string name="top_shelf_motion_hint">Кадр: тек сурет. Трейлер: суреттен бірнеше секундтан кейін, қолданбада болса, трейлер, ол біткенде келесісі. «Жеңіл» эффекттерімен тек суреттер.</string>
+    <string name="top_shelf_still">Кадр</string>
+    <string name="top_shelf_trailer">Трейлер</string>
+    <string name="top_shelf_sound">Трейлер дыбысы</string>
+    <string name="top_shelf_sound_hint">Дыбыссыз: трейлерлер үнсіз ойнайды. Дыбыспен: тек постер ашық кезде (фокус оның ішінде); фокус жоғарғы қатарда болғанда үнсіз.</string>
+    <string name="top_shelf_muted">Дыбыссыз</string>
+    <string name="top_shelf_audible">Дыбыспен</string>
     <string name="st_clock_hours">Уақыт пішімі</string>
     <string name="st_clock_hours_system">ТД сияқты</string>
     <string name="st_clock_hours_24">24 сағат</string>

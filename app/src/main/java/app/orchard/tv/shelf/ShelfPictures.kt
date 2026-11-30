@@ -8,7 +8,9 @@ import android.graphics.Paint
 import android.graphics.Shader
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.withLock
 import kotlin.math.roundToInt
 
@@ -83,15 +85,35 @@ object ShelfPictures {
      */
     private fun shaded(src: Bitmap): Bitmap {
         val out = if (src.isMutable && src.config == Bitmap.Config.ARGB_8888) src else src.copy(Bitmap.Config.ARGB_8888, true).also { src.recycle() }
-        val w = out.width.toFloat()
-        val h = out.height.toFloat()
-        val c = Canvas(out)
+        shade(Canvas(out), out.width.toFloat(), out.height.toFloat())
+        return out
+    }
+
+    /**
+     * The poster's shading alone, for over its trailer (PosterTrailer), where the picture with it
+     * baked in gives way: a quarter of the screen's size (it is only gradients, drawn scaled up).
+     */
+    suspend fun shadeOnly(w: Int, h: Int): ImageBitmap {
+        val key = "${w}x$h"
+        shades?.takeIf { it.first == key }?.let { return it.second }
+        // Painted once, off the main thread, and kept (a few hundred KB).
+        val made = withContext(Dispatchers.Default) {
+            val out = Bitmap.createBitmap((w / 4).coerceAtLeast(1), (h / 4).coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+            shade(Canvas(out), out.width.toFloat(), out.height.toFloat())
+            out.asImageBitmap()
+        }
+        shades = key to made
+        return made
+    }
+
+    @Volatile private var shades: Pair<String, ImageBitmap>? = null
+
+    private fun shade(c: Canvas, w: Float, h: Float) {
         fun band(x0: Float, y0: Float, x1: Float, y1: Float, colors: IntArray, stops: FloatArray) {
             c.drawRect(0f, 0f, w, h, Paint().apply { shader = LinearGradient(x0, y0, x1, y1, colors, stops, Shader.TileMode.CLAMP) })
         }
         band(0f, 0f, 0f, h, intArrayOf(argb(0.35f), argb(0f), argb(0f), argb(0.55f), argb(0.88f)), floatArrayOf(0f, 0.22f, 0.4f, 0.68f, 1f))
         band(0f, 0f, w, 0f, intArrayOf(argb(0.6f), argb(0.25f), argb(0f)), floatArrayOf(0f, 0.35f, 0.6f))
-        return out
     }
 
     private fun argb(alpha: Float) = android.graphics.Color.argb((alpha * 255).toInt(), 0, 0, 0)

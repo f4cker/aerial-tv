@@ -52,6 +52,8 @@ class ShelfItem(
     val backdropUri: String? = null,
     val logoUri: String? = null,
     val summary: String? = null,
+    /** The source may have a trailer for it (`trailer` 1); asked for only when it would play (ShelfTrailers). */
+    val trailer: Boolean = false,
 )
 
 /**
@@ -75,6 +77,8 @@ internal object ShelfLimits {
     const val IMAGE_BYTES = 12 * 1024 * 1024
     /** A source's answer, all its sections and items; a picture. */
     const val READ_MS = 6_000L
+    /** A trailer's address: a source may look it up on the network first (Flick's IMDb lookup, up to 12 s). */
+    const val TRAILER_MS = 13_000L
 }
 
 /**
@@ -286,6 +290,48 @@ object TopShelf {
             }
         }.onFailure { DiagLog.i("top shelf ${source.pkg}: ${it.javaClass.simpleName} ${it.message}") }.getOrDefault(emptyList())
 
+    /**
+     * Trailer questions have threads of their own, two at most: a source that never answers one
+     * holds up neither the shelves' reads and pictures ([io]) nor more than one other source.
+     */
+    private val trailerIo = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(2))
+
+    /** The last trailer question to each source, by authority: one at a time per source (main thread). */
+    private val asking = HashMap<String, Job>()
+
+    /**
+     * [source]'s trailer for [key] in [sectionId] (`content://<authority>/trailer?section=&key=`), or
+     * null: none, or no answer within [ShelfLimits.TRAILER_MS] (the question is then cancelled). A
+     * source still answering the one before (it may not heed the cancel) is let finish first, within
+     * the same time, and no second question goes to it meanwhile: a slow source holds up only its own
+     * trailers. Called on the main thread.
+     */
+    internal suspend fun trailer(context: Context, source: ShelfSource, sectionId: String, key: String): ShelfTrailer? {
+        val app = context.applicationContext
+        return withTimeoutOrNull(ShelfLimits.TRAILER_MS) {
+            asking[source.authority]?.join()
+            // The authority checked as the sources are found (ShelfAuthority), and once more here: the
+            // app may have gone since, and another taken its authority.
+            val uri = Uri.Builder().scheme("content").authority(source.authority).appendPath("trailer")
+                .appendQueryParameter("section", sectionId).appendQueryParameter("key", key).build()
+            val signal = CancellationSignal()
+            val job = trailerIo.async {
+                runCatching {
+                    if (app.packageManager.resolveContentProvider(source.authority, 0)?.packageName != source.pkg) return@runCatching null
+                    app.contentResolver.query(uri, null, null, null, null, signal)?.use(ShelfCursors::trailer)
+                }
+                    .onFailure { DiagLog.i("top shelf ${source.pkg}: trailer: ${it.javaClass.simpleName} ${it.message}") }
+                    .getOrNull()
+            }
+            asking[source.authority] = job
+            try {
+                job.await()
+            } finally {
+                if (job.isActive) signal.cancel()
+            }
+        }
+    }
+
     /** [read] for a picture of [source]'s: in the background, given up after [ShelfLimits.READ_MS]. */
     internal suspend fun <T> bounded(read: () -> T?): T? {
         val job = io.async { runCatching(read).getOrNull() }
@@ -410,6 +456,7 @@ internal object ShelfCursors {
         val backdrop = c.getColumnIndex("backdrop_uri")
         val logo = c.getColumnIndex("logo_uri")
         val summary = c.getColumnIndex("summary")
+        val trailer = c.getColumnIndex("trailer")
         if (title < 0 || intent < 0) return emptyList()
         val out = ArrayList<ShelfItem>()
         val keys = HashSet<String>()
@@ -429,9 +476,28 @@ internal object ShelfCursors {
                 backdropUri = c.uriOrNull(backdrop),
                 logoUri = c.uriOrNull(logo),
                 summary = c.stringOrNull(summary)?.takeIf { it.isNotBlank() }?.take(ShelfLimits.SUMMARY),
+                trailer = trailer >= 0 && !c.isNull(trailer) && c.getLong(trailer) == 1L,
             )
         }
         return out
+    }
+
+    /**
+     * The first row of a `trailer` answer, or null: no row, or an address Aerial will not play
+     * ([ShelfTrailerAddress.accept]). Headers that are not plain text are left out.
+     */
+    fun trailer(c: Cursor): ShelfTrailer? {
+        val uri = c.getColumnIndex("uri")
+        if (uri < 0 || !c.moveToFirst()) return null
+        val address = ShelfTrailerAddress.accept(c.stringOrNull(uri)) ?: return null
+        val expires = c.getColumnIndex("expires_at")
+        return ShelfTrailer(
+            uri = address,
+            userAgent = ShelfTrailerAddress.header(c.stringOrNull(c.getColumnIndex("user_agent"))),
+            referer = ShelfTrailerAddress.header(c.stringOrNull(c.getColumnIndex("referer"))),
+            mime = ShelfTrailerAddress.header(c.stringOrNull(c.getColumnIndex("mime"))),
+            expiresAt = if (expires < 0 || c.isNull(expires)) 0L else c.getLong(expires),
+        )
     }
 
     /** Per mille to 0..1; out of range is clamped. */

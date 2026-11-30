@@ -1,5 +1,6 @@
 package app.orchard.tv.ui.wallpaper
 
+import app.orchard.tv.settings.ShelfMotion
 import app.orchard.tv.settings.ShelfStyle
 import app.orchard.tv.shelf.TopShelf
 import android.os.Build
@@ -269,6 +270,19 @@ fun WallpaperSheet(
                             listOf(ShelfStyle.Poster to R.string.top_shelf_poster, ShelfStyle.Cards to R.string.top_shelf_cards),
                             AerialSettings.topShelfStyle, AerialSettings::chooseTopShelfStyle,
                         )
+                        // The poster's trailers (shelf/ShelfTrailers): only the poster plays them.
+                        if (AerialSettings.topShelf && AerialSettings.topShelfStyle == ShelfStyle.Poster) {
+                            Choices(
+                                R.string.top_shelf_motion, stringResource(R.string.top_shelf_motion_hint), note,
+                                listOf(ShelfMotion.Still to R.string.top_shelf_still, ShelfMotion.Trailer to R.string.top_shelf_trailer),
+                                AerialSettings.topShelfMotion, AerialSettings::chooseTopShelfMotion,
+                            )
+                            if (AerialSettings.topShelfMotion == ShelfMotion.Trailer) Choices(
+                                R.string.top_shelf_sound, stringResource(R.string.top_shelf_sound_hint), note,
+                                listOf(false to R.string.top_shelf_muted, true to R.string.top_shelf_audible),
+                                AerialSettings.topShelfSound, AerialSettings::chooseTopShelfSound,
+                            )
+                        }
                     }
                     // Apps taken off Home are kept with the rest of how Home looks.
                     SettingRow(R.string.st_hidden_apps, stringResource(R.string.st_hidden_apps_hint), note) {

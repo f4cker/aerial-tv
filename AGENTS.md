@@ -33,6 +33,7 @@ source local/tvs.env && BUILD=1 KEEP_ADB=1 TV=$XIAOMI_TV tools/install.sh   # BU
 ## 不要做
 
 - Aerial、安装脚本和给代理的说明（`site/agent.md`、`site/adapt.md`）只安装 Aerial 自己，这是项目的根本。不要加入任何会下载、安装或推荐其他 App 的代码或说明（应用商店、ADB 开启器、各种工具），也不要加第三方 SDK、在应用里连 adbd 的 shell 通道，或者内容不归我们管的第三方服务器；审 PR 时这类改动一律拦下，交给户主决定。
+  - 唯一的例外（户主 2026-11-30 同意）：Top Shelf 海报的预告片，可以播放 Top Shelf 提供方在 `trailer` 查询里交来的媒体地址（只接受 https，或提供方本机中转 `http://127.0.0.1:<端口>/...`，见 `shelf/ShelfTrailers.kt`），而且只在用户开着「海报：预告片」时。Aerial 自己不主动请求任何第三方服务，不解析、不搜索、不补全预告片地址。跳转逐跳按同一规则校验（最多 3 跳，跨来源不带提供方的请求头）。已知风险：`127.0.0.1` 的端口没法核对属于哪个进程（Android 10 起读不到 `/proc/net/tcp` 的归属），任何提供方都能让 Aerial 去请求本机别的进程监听的端口；影响限于本机、只当媒体播放。
 - 不要停用 `com.mitv.tvhome`，也不要卸载、停用任何系统应用，除非用户明确要求且清楚后果。
 - 写 `enabled_accessibility_services` 时不要覆盖其他服务；在 zsh 里写 `${VAR}:...`，不要写 `$VAR:...`。
 - 不要删除或改动户主的数据（上传的照片、选好的壁纸、电视里别人的 APK）；清理时只按自己创建时记下的 id 删。

@@ -135,6 +135,14 @@
     <string name="top_shelf_cards">Картки</string>
     <string name="top_shelf_open">Відкрити</string>
     <string name="top_shelf_follow">За фокусом</string>
+    <string name="top_shelf_motion">Постер</string>
+    <string name="top_shelf_motion_hint">Кадр: лише зображення. Трейлер: за кілька секунд після зображення — трейлер, якщо він є в застосунку, а після нього наступне. З ефектами «Легкі» лише зображення.</string>
+    <string name="top_shelf_still">Кадр</string>
+    <string name="top_shelf_trailer">Трейлер</string>
+    <string name="top_shelf_sound">Звук трейлера</string>
+    <string name="top_shelf_sound_hint">Без звуку: трейлери йдуть беззвучно. Зі звуком: лише коли постер відкрито (фокус у ньому); поки фокус у верхньому ряду — без звуку.</string>
+    <string name="top_shelf_muted">Без звуку</string>
+    <string name="top_shelf_audible">Зі звуком</string>
     <string name="st_clock_hours">Формат часу</string>
     <string name="st_clock_hours_system">Як на ТБ</string>
     <string name="st_clock_hours_24">24 години</string>

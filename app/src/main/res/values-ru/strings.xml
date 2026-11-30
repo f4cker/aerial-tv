@@ -135,6 +135,14 @@
     <string name="top_shelf_cards">Карточки</string>
     <string name="top_shelf_open">Открыть</string>
     <string name="top_shelf_follow">По фокусу</string>
+    <string name="top_shelf_motion">Постер</string>
+    <string name="top_shelf_motion_hint">Кадр: только картинка. Трейлер: через несколько секунд после картинки — трейлер, если он есть у приложения, а после него следующий. С эффектами «Лёгкие» только картинки.</string>
+    <string name="top_shelf_still">Кадр</string>
+    <string name="top_shelf_trailer">Трейлер</string>
+    <string name="top_shelf_sound">Звук трейлера</string>
+    <string name="top_shelf_sound_hint">Без звука: трейлеры идут беззвучно. Со звуком: только когда постер открыт (фокус в нём); пока фокус в верхнем ряду — без звука.</string>
+    <string name="top_shelf_muted">Без звука</string>
+    <string name="top_shelf_audible">Со звуком</string>
     <string name="st_clock_hours">Формат времени</string>
     <string name="st_clock_hours_system">Как на ТВ</string>
     <string name="st_clock_hours_24">24 часа</string>
