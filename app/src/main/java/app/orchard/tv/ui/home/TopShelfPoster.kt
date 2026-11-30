@@ -170,7 +170,10 @@ internal fun PosterBackdrop(image: ImageBitmap?, fades: Boolean, drift: Boolean,
     Dissolve(image, durationMs = if (fades) 600 else 0, easing = Motion.EaseOut, modifier = Modifier.fillMaxSize(), label = "poster") { bmp ->
         val moved = remember(bmp) { Animatable(0f) }
         LaunchedEffect(bmp, drift) {
-            if (drift && bmp != null) moved.animateTo(1f, tween(DRIFT_MS, easing = LinearEasing)) else moved.snapTo(0f)
+            // Paused, it holds where it got to (no jump back), and goes on from there next time.
+            if (drift && bmp != null && moved.value < 1f) {
+                moved.animateTo(1f, tween((DRIFT_MS * (1f - moved.value)).toInt(), easing = LinearEasing))
+            }
         }
         if (bmp != null) Canvas(
             Modifier.fillMaxSize().graphicsLayer {
@@ -192,8 +195,7 @@ internal fun PosterBackdrop(image: ImageBitmap?, fades: Boolean, drift: Boolean,
  * The poster's front, over its picture at the left, as Apple TV's TV app (tvOS 26) lays it out:
  * the tabs, the title's logo large (or its name set large), a line of what it is, a few lines of
  * its summary, how far it was watched, then the Open button and a dot for each title. The dot of
- * the title showing is drawn long, and fills over its turn while the titles turn by themselves
- * ([turn]). On the button, Left and Right go through the titles; OK opens the one showing, the
+ * the title showing is drawn long. On the button, Left and Right go through the titles; OK opens the one showing, the
  * app growing out of this block ([onOpen]'s rectangle).
  */
 @Composable
@@ -212,8 +214,6 @@ internal fun PosterFront(
     onStep: (Int) -> Unit,
     /** Cross-fade from one title to the next; not on a low-end TV. */
     fades: Boolean,
-    /** How far into its turn the title is, 0..1, while they turn by themselves; null when they do not. */
-    turn: (() -> Float)?,
     /** How far the poster is opened over the whole screen (HomeScreen's posterOpen), 0..1. */
     open: () -> Float,
     onOpen: (Intent, Rect?) -> Unit,
@@ -327,19 +327,18 @@ internal fun PosterFront(
             }
             if (count > 1) {
                 Spacer(Modifier.width(20.dp))
-                Dots(index, count, turn)
+                Dots(index, count)
             }
         }
     }
 }
 
 /**
- * A dot for each title. The one showing is drawn long, as Apple TV's paged posters do, and while
- * the titles turn by themselves it fills from the left over its turn ([turn], read while drawing,
- * so only this small canvas redraws); once they are browsed by hand it is simply full.
+ * A dot for each title, the one showing drawn long, as Apple TV's paged posters do. Still: drawn
+ * once per title, nothing between turns (the owner, 2026-11-30: no redrawing frame by frame).
  */
 @Composable
-private fun Dots(index: Int, count: Int, turn: (() -> Float)?) {
+private fun Dots(index: Int, count: Int) {
     val d = 6.dp
     val long = 22.dp
     val gap = 7.dp
@@ -350,9 +349,7 @@ private fun Dots(index: Int, count: Int, turn: (() -> Float)?) {
         for (i in 0 until count) {
             if (i == index) {
                 val w = long.toPx()
-                drawRoundRect(Color.White.copy(alpha = 0.4f), Offset(x, 0f), Size(w, d.toPx()), corner)
-                val filled = turn?.invoke()?.coerceIn(0f, 1f) ?: 1f
-                if (filled > 0f) drawRoundRect(Color.White, Offset(x, 0f), Size(maxOf(d.toPx(), w * filled), d.toPx()), corner)
+                drawRoundRect(Color.White, Offset(x, 0f), Size(w, d.toPx()), corner)
                 x += w + gap.toPx()
             } else {
                 drawCircle(Color.White.copy(alpha = 0.4f), radius = r, center = Offset(x + r, r))

@@ -720,20 +720,20 @@ fun HomeScreen(
         // The poster turns every 8 s while its app's tile is focused and nothing is over Home.
         val posterTurns = posterStyle && shelfSection != null && shelfShown && !onShelf && !pillFocused && gridEnabled &&
             !vm.screensaverVisible && vm.resumed && !inGrid && moving == null && shelfItems.size > 1 && !posterManual
-        // How far into its turn the title is, for the dot that fills as it runs (PosterFront).
-        val turn = remember { Animatable(0f) }
+        // A plain wait, not an animation: nothing is drawn between turns (the dot of the title
+        // showing is long, not filling; the owner, 2026-11-30), so Home stays still meanwhile.
         LaunchedEffect(posterTurns, shelfItem?.key, shelfSection?.key) {
-            turn.snapTo(0f)
             if (!posterTurns) return@LaunchedEffect
-            turn.animateTo(1f, tween(POSTER_TURN_MS.toInt(), easing = LinearEasing))
+            delay(POSTER_TURN_MS)
             val at = shelfItems.indexOfFirst { it.key == shelfItem?.key }
             selectShelf(shelfItems[(at + 1) % shelfItems.size], shelfItems)
         }
         // tvOS's opening of the shelf: with focus up in the poster the top row slides down off the
         // screen and the poster has it all; down or Back, the row comes back up.
         var posterBlockH by remember { mutableIntStateOf(0) }
-    val posterOpen by animateFloatAsState(
-            if (posterStyle && shelfSection != null && onShelf && !pillFocused && gridEnabled) 1f else 0f,
+        val posterOpened = posterStyle && shelfSection != null && onShelf && !pillFocused && gridEnabled
+        val posterOpen by animateFloatAsState(
+            if (posterOpened) 1f else 0f,
             if (!shelfFades) snap() else spring(dampingRatio = 1f, stiffness = 260f), label = "poster-open",
         )
         val rowAway = with(density) { (screenH - metrics.topRowY + 24.dp).toPx() }
@@ -929,7 +929,7 @@ fun HomeScreen(
                 gridGlass = clipGlass,
             )
             }
-            if (posterStyle && drawnShelf != null) Box(Modifier.diagLayer("shelf")) { PosterBackdrop(posterImage, shelfFades, drift = shelfFades) { posterAlpha() } }
+            if (posterStyle && drawnShelf != null) Box(Modifier.diagLayer("shelf")) { PosterBackdrop(posterImage, shelfFades, drift = shelfFades && posterOpened) { posterAlpha() } }
 
             // Before Android 7 there is no picture of Home under Control Center (issue #466), so the
             // GPU draws every tile again under the panel each frame. Lite there once let the clock and
@@ -1022,7 +1022,6 @@ fun HomeScreen(
                                 selectShelf(items[(at + step + items.size) % items.size], items)
                             },
                             fades = shelfFades,
-                            turn = if (posterTurns) ({ turn.value }) else null,
                             open = { posterOpen },
                             onOpen = onOpenShelf,
                             modifier = Modifier
