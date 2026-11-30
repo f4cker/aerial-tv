@@ -143,6 +143,14 @@
     <string name="top_shelf_cards">Cards</string>
     <string name="top_shelf_open">Open</string>
     <string name="top_shelf_follow">Follow Focus</string>
+    <string name="top_shelf_motion">Poster</string>
+    <string name="top_shelf_motion_hint">Still: the title\'s picture. Trailer: after a few seconds of its picture, its trailer where the app has one, and on to the next title once it ends. Pictures only with Effects: Lite.</string>
+    <string name="top_shelf_still">Still</string>
+    <string name="top_shelf_trailer">Trailer</string>
+    <string name="top_shelf_sound">Trailer Sound</string>
+    <string name="top_shelf_sound_hint">Muted: trailers play silent. Sound: only with the poster opened (focus up in it); silent while focus is on the top row.</string>
+    <string name="top_shelf_muted">Muted</string>
+    <string name="top_shelf_audible">Sound</string>
     <string name="st_clock_hours">Time</string>
     <string name="st_clock_hours_system">As the TV</string>
     <string name="st_clock_hours_24">24-Hour</string>

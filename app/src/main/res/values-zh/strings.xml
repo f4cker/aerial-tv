@@ -142,6 +142,14 @@
     <string name="top_shelf_cards">卡片行</string>
     <string name="top_shelf_open">打开</string>
     <string name="top_shelf_follow">跟随焦点</string>
+    <string name="top_shelf_motion">海报</string>
+    <string name="top_shelf_motion_hint">剧照：只显示剧照。预告片：剧照显示几秒后，App 有预告片时播放预告片，播完换下一条。流畅模式下只显示剧照。</string>
+    <string name="top_shelf_still">剧照</string>
+    <string name="top_shelf_trailer">预告片</string>
+    <string name="top_shelf_sound">预告片声音</string>
+    <string name="top_shelf_sound_hint">静音：预告片不出声。有声：只在进入海报（焦点上移到海报里）时出声，焦点在第一排时始终静音。</string>
+    <string name="top_shelf_muted">静音</string>
+    <string name="top_shelf_audible">有声</string>
     <string name="st_clock_hours">时间格式</string>
     <string name="st_clock_hours_system">跟随电视</string>
     <string name="st_clock_hours_24">24 小时</string>

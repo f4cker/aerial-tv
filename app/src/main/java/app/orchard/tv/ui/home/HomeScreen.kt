@@ -81,12 +81,15 @@ import app.orchard.tv.WallpaperFocus
 import app.orchard.tv.R
 import app.orchard.tv.settings.AerialSettings
 import app.orchard.tv.settings.Restricted
+import app.orchard.tv.settings.ShelfMotion
 import app.orchard.tv.settings.ShelfStyle
 import app.orchard.tv.shelf.ShelfChoice
 import app.orchard.tv.shelf.ShelfItem
 import app.orchard.tv.shelf.ShelfPictures
 import app.orchard.tv.shelf.ShelfSection
 import app.orchard.tv.shelf.TopShelf
+import app.orchard.tv.shelf.TrailerPhase
+import app.orchard.tv.shelf.trailerPlays
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.layout.onSizeChanged
 import app.orchard.tv.guard.KidsWatch
@@ -432,6 +435,8 @@ fun HomeScreen(
     }
     // Browsing the poster with Left and Right stops it turning by itself, until it goes.
     var posterManual by remember { mutableStateOf(false) }
+    // The poster's trailer (PosterTrailer): the turn waits for it.
+    val trailers = remember { PosterTrailerState() }
     LaunchedEffect(shelfSection?.source?.pkg) { posterManual = false }
 
     // The aerial wallpaper's film, and how far it shows through.
@@ -719,7 +724,7 @@ fun HomeScreen(
         val screenH = maxHeight
         // The poster turns every 8 s while its app's tile is focused and nothing is over Home.
         val posterTurns = posterStyle && shelfSection != null && shelfShown && !onShelf && !pillFocused && gridEnabled &&
-            !vm.screensaverVisible && vm.resumed && !inGrid && moving == null && shelfItems.size > 1 && !posterManual
+            !vm.screensaverVisible && vm.resumed && !inGrid && moving == null && shelfItems.size > 1 && !posterManual && !trailers.busy
         // A plain wait, not an animation: nothing is drawn between turns (the dot of the title
         // showing is long, not filling; the owner, 2026-11-30), so Home stays still meanwhile.
         LaunchedEffect(posterTurns, shelfItem?.key, shelfSection?.key) {
@@ -849,6 +854,36 @@ fun HomeScreen(
             }
             sourceInput != null -> SourceWallpaper(sourceInput, show = vm.resumed && !vm.screensaverVisible, cover = filmCover)
         }
+        // The poster's title's trailer, after a few seconds of its picture (shelf/ShelfTrailers), on
+        // the poster only, with focus on its app's tile or up in the poster and nothing else over
+        // Home; never on a low-end TV. Anything else (another title, focus away, an app opening and
+        // taking the window's focus, the screensaver, Home in the background) stops it at once.
+        val trailerItem = drawnPoster?.first?.takeIf { item ->
+            item.key == shelfItem?.key && trailerPlays(
+                on = AerialSettings.topShelfMotion == ShelfMotion.Trailer,
+                lite = AerialSettings.lite,
+                poster = posterStyle,
+                trailer = item.trailer,
+                focused = shelfSection != null && !pillFocused,
+                shown = shelfShown && gridEnabled && windowFocused && vm.resumed && !vm.screenOff && !vm.screensaverVisible &&
+                    !inGrid && !pastShelf && moving == null,
+            )
+        }
+        PosterTrailer(
+            state = trailers,
+            section = shelfSection,
+            item = trailerItem,
+            sound = AerialSettings.topShelfSound,
+            // Heard only with the poster opened; on the top row always muted.
+            audible = AerialSettings.topShelfSound && posterOpened,
+            fades = shelfFades,
+            onEnded = { key ->
+                val at = shelfItems.indexOfFirst { it.key == key }
+                if (at >= 0 && shelfItems.size > 1) selectShelf(shelfItems[(at + 1) % shelfItems.size], shelfItems)
+            },
+        )
+        // The shading over a trailer, only while one may show.
+        val trailerShade = remember(trailers.busy) { if (trailers.busy) ShelfPictures.shadeOnly(Wallpapers.screenW, Wallpapers.screenH) else null }
         Box(
             Modifier
                 .fillMaxSize()
@@ -929,7 +964,14 @@ fun HomeScreen(
                 gridGlass = clipGlass,
             )
             }
-            if (posterStyle && drawnShelf != null) Box(Modifier.diagLayer("shelf")) { PosterBackdrop(posterImage, shelfFades, drift = shelfFades && posterOpened) { posterAlpha() } }
+            if (posterStyle && drawnShelf != null) Box(Modifier.diagLayer("shelf")) { PosterBackdrop(
+                posterImage, shelfFades,
+                // Not under a trailer: nothing of the picture shows.
+                drift = shelfFades && posterOpened && trailers.phase != TrailerPhase.Playing,
+                alpha = { posterAlpha() },
+                trailer = { trailers.cover },
+                shade = trailerShade,
+            ) }
 
             // Before Android 7 there is no picture of Home under Control Center (issue #466), so the
             // GPU draws every tile again under the panel each frame. Lite there once let the clock and

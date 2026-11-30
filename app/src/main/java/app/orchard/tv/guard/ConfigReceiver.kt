@@ -148,6 +148,15 @@ class ConfigReceiver : BroadcastReceiver() {
             AerialSettings.init(context)
             app.orchard.tv.settings.ShelfStyle.entries.firstOrNull { it.key == key }?.let(AerialSettings::chooseTopShelfStyle)
         }
+        // ... --es top_shelf_motion still|trailer / --ez top_shelf_sound true|false   (shelf/ShelfTrailers)
+        intent.getStringExtra("top_shelf_motion")?.let { key ->
+            AerialSettings.init(context)
+            app.orchard.tv.settings.ShelfMotion.entries.firstOrNull { it.key == key }?.let(AerialSettings::chooseTopShelfMotion)
+        }
+        if (intent.hasExtra("top_shelf_sound")) {
+            AerialSettings.init(context)
+            AerialSettings.chooseTopShelfSound(intent.getBooleanExtra("top_shelf_sound", false))
+        }
         if (intent.hasExtra("preview_apps")) AerialSettings.previewApps = intent.getIntExtra("preview_apps", 0).coerceAtLeast(0)
         if (intent.hasExtra("home_columns")) {
             AerialSettings.init(context)
