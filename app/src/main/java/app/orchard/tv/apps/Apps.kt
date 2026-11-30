@@ -443,12 +443,39 @@ object AppCatalog {
         (if (leanback) densest(pm, info, info.bannerResource) ?: runCatching { info.loadBanner(pm) }.getOrNull() else null)
             ?.takeIf { it.intrinsicWidth >= it.intrinsicHeight * 4 / 3 }
 
-    /** The tile drawn from the app's own art: its recipe's glyph, its banner, or its icon. */
-    private fun fromApp(pm: PackageManager, info: ActivityInfo, banner: android.graphics.drawable.Drawable?, recipe: TileRecipe?): TileArt = when {
-        recipe?.glyph != null -> TileArtFactory.glyphTile(recipe.top ?: 0, recipe.bottom ?: 0, recipe.glyph)
-        banner != null && recipe?.useIcon != true -> TileArtFactory.fromBanner(banner)
-        else -> TileArtFactory.fromIcon(densest(pm, info, info.iconResource) ?: info.loadIcon(pm), recipe)
+    /**
+     * The tile drawn from the app's own art: its recipe's glyph, the two layers it drew for Aerial
+     * ([layered]), its banner, or its icon. A recipe (TileRecipes) still comes first: it is how
+     * Aerial chose to draw that app.
+     */
+    private fun fromApp(pm: PackageManager, info: ActivityInfo, banner: android.graphics.drawable.Drawable?, recipe: TileRecipe?): TileArt {
+        if (recipe == null) layered(pm, info.packageName)?.let { (back, fore) -> return TileArtFactory.fromLayers(back, fore) }
+        return when {
+            recipe?.glyph != null -> TileArtFactory.glyphTile(recipe.top ?: 0, recipe.bottom ?: 0, recipe.glyph)
+            banner != null && recipe?.useIcon != true -> TileArtFactory.fromBanner(banner)
+            else -> TileArtFactory.fromIcon(densest(pm, info, info.iconResource) ?: info.loadIcon(pm), recipe)
+        }
     }
+
+    /**
+     * An app's own two-layer tile for Aerial, as tvOS apps ship layered icons: in its
+     * `<application>`, `<meta-data android:name="app.orchard.tv.tile.background" android:resource="…"/>`
+     * and `…tile.foreground`, two 16:9 drawables of the same size (bitmap or vector), the
+     * foreground transparent around its mark. Both, or neither. Read with the app's own resources;
+     * null where either is missing or does not load. (docs/ARCHITECTURE.md, 磁贴图.)
+     */
+    private fun layered(pm: PackageManager, pkg: String): Pair<android.graphics.drawable.Drawable, android.graphics.drawable.Drawable>? = runCatching {
+        val ai = pm.getApplicationInfo(pkg, PackageManager.GET_META_DATA)
+        val meta = ai.metaData ?: return null
+        val backId = meta.getInt(TileLayers.BACKGROUND, 0)
+        val foreId = meta.getInt(TileLayers.FOREGROUND, 0)
+        if (backId == 0 || foreId == 0) return null
+        val res = pm.getResourcesForApplication(ai)
+        fun load(id: Int) = res.getDrawableForDensity(id, android.util.DisplayMetrics.DENSITY_XXXHIGH, null)
+        val back = load(backId) ?: return null
+        val fore = load(foreId) ?: return null
+        back to fore
+    }.onFailure { Log.w(TAG, "could not read the tile layers of $pkg", it) }.getOrNull()
 
     /**
      * The tile [entry] would get from its own art, without a picture from the phone or the icon

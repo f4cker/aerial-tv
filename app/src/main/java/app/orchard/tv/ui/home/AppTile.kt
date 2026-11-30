@@ -179,10 +179,16 @@ fun AppTile(
      * is drawn as it is until it is (a top shelf card's, made by TileFaces.prepareAt).
      */
     bakeOnDraw: Boolean = true,
+    /**
+     * 1 down to 0 as the app this tile opened comes back into it (HomeScreen's landing, the
+     * reverse of the scale-up it opened with): at 1 the tile covers the window, as the app did.
+     */
+    landing: () -> Float = { 0f },
 ) {
     val reduced = LocalReducedMotion.current
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
+    val window = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
 
     var focused by remember { mutableStateOf(false) }
     // Once per tile: a focused one drawn from its artwork before its face was made (issue #654).
@@ -282,7 +288,7 @@ fun AppTile(
                         translationX = push.value.x
                         translationY = push.value.y + ShadowDrop.toPx() * lift
                         cameraDistance = 14f * density
-                        alpha = lift * opacity()
+                        alpha = lift * opacity() * (1f - landing())
                         compositingStrategy = CompositingStrategy.ModulateAlpha
                     },
             ) {
@@ -307,6 +313,16 @@ fun AppTile(
                     rotationZ = wobble?.value ?: 0f
                     translationX = push.value.x
                     translationY = push.value.y
+                    // Coming back from its app: from the whole window down onto the tile.
+                    val l = landing()
+                    val at = bounds
+                    if (l > 0f && at != null && size.width > 0f && window.width > 0) {
+                        val cover = maxOf(window.width / size.width, window.height / size.height)
+                        scaleX *= 1f + (cover / scaleX - 1f) * l
+                        scaleY *= 1f + (cover / scaleY - 1f) * l
+                        translationX += (window.width / 2f - at.center.x) * l
+                        translationY += (window.height / 2f - at.center.y) * l
+                    }
                     cameraDistance = 14f * density
                     // The plain rounded rect holds the continuous outline the tile draws itself,
                     // and the hardware clips to it for free.
@@ -315,7 +331,23 @@ fun AppTile(
                 }
                 .focusRequester(focusRequester)
                 .onFocusChanged {
-                    if (it.isFocused && !focused) Sounds.focusMoved()
+                    if (it.isFocused && !focused) {
+                        Sounds.focusMoved()
+                        // A tile in two layers (a layered or adaptive icon, an app's own layers) sways
+                        // once as it lifts, so its mark slides against its plate and the light moves
+                        // across it: tvOS does this under the thumb; a D-pad remote gives no tilt to
+                        // follow. Not on a low-end TV, nor with reduced motion.
+                        if (app.art.fore != null && !reduced && !AerialSettings.lite) {
+                            scope.launch {
+                                leanY.animateTo(3.5f, tween(200, easing = Motion.EaseOut))
+                                leanY.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 120f))
+                            }
+                            scope.launch {
+                                leanX.animateTo(-1.5f, tween(200, easing = Motion.EaseOut))
+                                leanX.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 120f))
+                            }
+                        }
+                    }
                     focused = it.isFocused
                     if (it.isFocused) onFocused() else {
                         pressed = false
@@ -495,6 +527,17 @@ fun AppTile(
                             Color.White.copy(alpha = 0.28f * lift).toArgb(), Color.Transparent.toArgb(), Shader.TileMode.CLAMP,
                         )
                         drawRect(ShaderBrush(ComposeShader(glint, shape, PorterDuff.Mode.DST_IN)), blendMode = BlendMode.Screen)
+                        if (art.fore != null) {
+                            // tvOS's moving highlight on a layered icon: a faint diagonal band of light
+                            // that crosses the tile as it leans. The tile's area only, while lifted.
+                            val shift = (leanY.value - leanX.value) / 7f * size.width * 0.35f
+                            val band = LinearGradient(
+                                shift, 0f, size.width * 0.7f + shift, size.height,
+                                intArrayOf(Color.Transparent.toArgb(), Color.White.copy(alpha = 0.16f * lift).toArgb(), Color.Transparent.toArgb()),
+                                floatArrayOf(0.25f, 0.5f, 0.75f), Shader.TileMode.CLAMP,
+                            )
+                            drawRect(ShaderBrush(ComposeShader(band, shape, PorterDuff.Mode.DST_IN)), blendMode = BlendMode.Screen)
+                        }
                     }
                     // A focused tile's rim catches a little more light.
                     if (lift > 0.01f) drawImage(rim, dstSize = full, alpha = 0.08f * lift)
@@ -526,7 +569,7 @@ fun AppTile(
                         translationX = push.value.x
                         translationY = push.value.y
                         cameraDistance = 14f * density
-                        alpha = ring * ringIn * opacity()
+                        alpha = ring * ringIn * opacity() * (1f - landing())
                         // No offscreen buffer while fading: it would be only tile-sized and clip the
                         // frame down to the four corner arcs that reach inside the tile's bounds.
                         compositingStrategy = CompositingStrategy.ModulateAlpha
@@ -560,7 +603,7 @@ fun AppTile(
                 .graphicsLayer {
                     // Only the focused app shows its name. With every name shown, the others stay a
                     // little dimmer than the focused one.
-                    alpha = (if (AerialSettings.showAllNames || nameAlways) 0.7f + 0.3f * lift else lift) * opacity()
+                    alpha = (if (AerialSettings.showAllNames || nameAlways) 0.7f + 0.3f * lift else lift) * opacity() * (1f - landing())
                     // Keep the shadow outside the text bounds when the name is dimmed or fading.
                     compositingStrategy = CompositingStrategy.ModulateAlpha
                     // Sits just under the lifted tile, and rises into place as it appears.
@@ -582,7 +625,7 @@ fun AppTile(
                 .offset(y = height + 34.dp)
                 .requiredSize(width + 8.dp, 18.dp)
                 .graphicsLayer {
-                    alpha = (if (AerialSettings.showAllNames || nameAlways) 0.7f + 0.3f * lift else lift) * opacity()
+                    alpha = (if (AerialSettings.showAllNames || nameAlways) 0.7f + 0.3f * lift else lift) * opacity() * (1f - landing())
                     compositingStrategy = CompositingStrategy.ModulateAlpha
                     translationY = height.toPx() * (scale - 1f) / 2f - (1f - lift) * 6.dp.toPx() +
                         if (nameOnPlate) 0f else ring * ringIn * (RingGap + RingWidth).toPx() * scale

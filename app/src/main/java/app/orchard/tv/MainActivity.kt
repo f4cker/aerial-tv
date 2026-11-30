@@ -812,6 +812,9 @@ class MainActivity : ComponentActivity() {
         }
     private var openedAppAt = Long.MIN_VALUE / 2
 
+    /** The tile an app was last opened from with the scale-up (launchOptions), until Aerial is back. */
+    private var launchedTile: String? = null
+
     private fun restartIdleTimer() {
         vm.lastInputAt = SystemClock.uptimeMillis()
         idleHandler.removeCallbacks(showScreensaver)
@@ -1088,6 +1091,11 @@ class MainActivity : ComponentActivity() {
         // app opened just now, in this resume or the onCreate / onNewIntent before it (what the TV
         // starts on opens from its own entry without suspending): cleared, the guard took that app
         // for a cover of Home and pulled Aerial over it (MiTV-MFTR0 wake, 2026-11-08).
+        // Back from an app opened from a tile with the scale-up: that tile takes it back in.
+        launchedTile?.let { key ->
+            if (leftForAnApp && !vm.screensaverVisible) vm.landing = key to SystemClock.uptimeMillis()
+            launchedTile = null
+        }
         if (SystemClock.uptimeMillis() - openedAppAt > JUST_OPENED_MS) {
             openedAppSinceHome = false
             leftForAnApp = false
@@ -1172,17 +1180,9 @@ class MainActivity : ComponentActivity() {
         if (HomeGuardService.isStockHome(app.packageName) &&
             HomeGuardService.openStockLauncher(app.packageName) { startStockLauncher(app) }
         ) return
-        val options = bounds?.asFocusedTile()?.let {
-            ActivityOptions.makeScaleUpAnimation(
-                window.decorView, it.left.toInt(), it.top.toInt(), it.width.toInt(), it.height.toInt(),
-            ).toBundle().apply {
-                // The options name Aerial's package, and on TCL 65C6 (MStar m7221, Android 8) the
-                // app opened with them ran as Aerial's: 云视听极光 failed its settings read for a
-                // package not its own and 凤凰秀's packer refused to load; both opened from adb
-                // (issue #590). A scale-up needs no package; not yet tried on that TV.
-                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) remove("android:activity.packageName")
-            }
-        }
+        val options = launchOptions(bounds?.asFocusedTile())
+        // Back from it, the tile it came from takes the app back in (HomeScreen's landing).
+        launchedTile = app.key.takeIf { options != null }
         // Xiaomi's settings tile can close at once like Control Center's button (issue #834).
         LaunchFallback.arm(if (app.packageName == "com.xiaomi.mitv.settings") SystemProbe.settingsFallbacks(this) else emptyList())
         // Older Konka: an input tile switches like Control Center's list, the input first and then
@@ -1277,13 +1277,36 @@ class MainActivity : ComponentActivity() {
      * Not through [open]: none of its fallbacks (inputs, vendor pages) applies to another app's
      * card, so a card that cannot open opens nothing else, and says so.
      */
-    private fun openShelf(intent: Intent) {
+    private fun openShelf(intent: Intent, bounds: Rect?) {
         if (Restricted.active) return
         try {
-            startActivity(intent)
+            startActivity(intent, launchOptions(bounds))
         } catch (e: Exception) {
             DiagLog.i("top shelf: ${intent.component?.flattenToShortString()} did not open: ${e.javaClass.simpleName}")
             Toast.makeText(this, R.string.unavailable, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /**
+     * How an app Aerial opens comes in, as on tvOS: it grows out of the tile (or Top Shelf card or
+     * poster) it was opened from, [from] in the window's pixels. Null, the system's own plain open,
+     * without a rectangle, and on a low-end TV (Effects: Lite), where the scale-up is one more
+     * full-screen animation for its GPU.
+     */
+    private fun launchOptions(from: Rect?): android.os.Bundle? {
+        if (from == null || AerialSettings.lite) return null
+        val options = ActivityOptions.makeScaleUpAnimation(
+            window.decorView, from.left.toInt(), from.top.toInt(), from.width.toInt(), from.height.toInt(),
+        )
+        // Android 13+: the app's splash screen as a plain colour, not its icon drawn large in the
+        // middle, which popped up inside the growing tile and read as a second, different opening.
+        if (Build.VERSION.SDK_INT >= 33) options.setSplashScreenStyle(android.window.SplashScreen.SPLASH_SCREEN_STYLE_SOLID_COLOR)
+        return options.toBundle().apply {
+            // The options name Aerial's package, and on TCL 65C6 (MStar m7221, Android 8) the
+            // app opened with them ran as Aerial's: 云视听极光 failed its settings read for a
+            // package not its own and 凤凰秀's packer refused to load; both opened from adb
+            // (issue #590). A scale-up needs no package; not yet tried on that TV.
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) remove("android:activity.packageName")
         }
     }
 

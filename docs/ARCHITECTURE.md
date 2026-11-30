@@ -94,6 +94,7 @@ site/update/                        电视升级页二维码打开的页面：�
 - **返回键**：网格里 → 回第一行；第一行 → 启动屏保（tvOS 行为）。
 - **圆角**：全部用 Apple 的连续圆角（`ui/components/SmoothCorners.kt`，Figma 平滑度 60%，#1003）。路径不交给 GPU：按尺寸在 CPU 上烘焙成位图，GPU 只画图片（小米 MFTR0 上直接裁剪/描边路径，一帧 GPU 11 → 57 ms）。纯色底用 `Modifier.smoothBackground`，边框用 `smoothBorder`，里面的图片用 `smoothCut` 在后台裁好（壁纸卡片、MiniTile），不要再写 `clip(RoundedCornerShape(…))` + `background`。胶囊和圆形（半径是高度一半）平滑后和普通的一样，照常用 `RoundedCornerShape(50)` / `CircleShape`。Lite 对应 `Shapes.mask` / `Shapes.band` + `Shapes.Tint`。小米 MFTR0 实测（release，speed 编译）：控制中心、个性化、长按菜单的帧耗时和 GPU 时间与 1.74 相同；每个尺寸第一次出现时在主线程烘焙一次。
 - **焦点样式**：`AppTile` 聚焦时放大约 1.15 倍（宽高各自放大整数个像素，见 `focusedPx`；圆角图有静止和焦点两种尺寸，各自一个像素对一个像素，#307），加阴影、顶部高光和加粗的名字。放大用临界阻尼弹簧（`dampingRatio = 1`，和 Android TV 的 Leanback / Compose for TV 一样不回弹）：之前 0.66 的回弹在白框上会显得发抖。`FocusStyle.HighContrast`（默认）时，另在磁贴外 5dp 处画 3dp 白色描边（外加一圈淡黑边，保证在亮壁纸上也看得见），描边带玻璃那样左上和右下更亮的渐变，内侧一圈细光。描边有自己的透明度弹簧：出现时跟着放大从磁贴边缘长出来，消失得更快，所以左右移动时不会同时看到两个框。描边画在一个不裁剪的独立图层上，和磁贴共用放大、倾斜、推移、抖动这些变换。起因：国产电视都是方向键遥控器，没有 Siri 遥控器那种跟着手指的倾斜，只靠放大的话用户找不到焦点。
+- **打开 App 与回来（tvOS 式，2026-11-30）**：从磁贴、Top Shelf 卡片或海报打开时，App 从那块矩形放大展开到全屏（`MainActivity.launchOptions`，`ActivityOptions.makeScaleUpAnimation`；没选 `makeClipRevealAnimation`：它是裁剪展开，App 的内容按全屏尺寸露出来，不是从磁贴长大，Android TV 9–14 上也没有更好）。Android 13 起同时 `setSplashScreenStyle(SOLID_COLOR)`，App 的启动画面只是一片底色，不会在长大的磁贴里再冒出一个大图标。回来时（`onResume` 判定这次离开是从磁贴打开的 App，`HomeViewModel.landing`），等窗口重新拿到焦点、系统的关闭动画交接完，那块磁贴从整个窗口大小缩回原位（`AppTile` 的 `landing`，同一图层的缩放和位移，画在其他磁贴上面）；不需要任何系统权限，也拿不到 App 最后一帧，所以缩回的是磁贴自己的画面。流畅模式（`AerialSettings.lite`）和减少动态效果时都不做：打开用系统默认动画，回来不缩放。信号源 / 厂商页的回退仍走 `open`，不受影响；Top Shelf 由 `openShelf` 单独启动，同样带放大。
 - **App 名称**：个性化里「App 名称：只显示选中的 / 全部显示」（`AerialSettings.showAllNames`）。只显示选中的时，第一排有玻璃底板就不显示名称（tvOS 26 的做法；以前试过只显示选中的那个，放在玻璃上很怪）；全部显示时，第一排的名称放在底板里面（不放在底板外：壁纸可能很亮，底板里是统一的磨砂底色，字更清楚），底板下沿多出 28dp（`PlateNameRoom`），底板上的名称聚焦时不跟着高对比度白框往下移（`AppTile.nameOnPlate`），否则会碰到底板下沿；其余名称稍暗。为了不让第二排顶到加高的底板，焦点在第一排时第二排及以下多往下 28dp（`GridMetrics.firstGap`），进网格后靠 `animateIntOffsetAsState` 收回，排距一致。
 - **背景**（`HomeChrome.HomeBackground`）：`Wallpapers.backdrop`（选中壁纸，已烘焙压暗），否则（「跟随 App」模式）用聚焦 App 的 `TileArt.backdrop`。和 tvOS 26 一样分两种状态：焦点在第一排时显示清晰的壁纸，第一排下面垫一块 Liquid Glass 底板（比磁贴左右宽 26dp、上下宽 20dp，圆角 32dp，宽度跟第一排的 App 数走）；往下进入网格后，整屏换成和底板同一种乳白磨砂玻璃（模糊版壁纸加底板的 `PlateTint`，不再额外压暗；#727 用户觉得压暗像换了一张背景），底板像是化开铺满了整屏。试过网格里保留清晰壁纸、用颜色滤镜压暗，每帧拉伸全分辨率大图，小米 MFTR0 滚动中位 40 → 65 ms，没采用。网格滚上去时顶部不再盖黑色渐变（#727）。玻璃不做实时模糊：模糊版壁纸（`Wallpapers.frosted`，320×180）由 `Images.frost` 用压暗之前的原图预先做好，通过 BitmapShader 按屏幕坐标铺开，所以底板里看到的正是它身后那块壁纸。切换跟着滚动的弹簧走，没有单独的动画：底板跟着第一排移动，在滚动的前 55% 里淡出，同时最多放大 14dp，像从壁纸上浮起后化开；回到第一排时反过来，淡入并收回原位。两张全屏图只在滚动的中段（进度 30%–70%）交叉淡化，其余时间每帧只画一张。试过让底板一路长大、越过屏幕边缘变成整屏背景，往下时好看，但从网格回到第一排时整屏缩回一条，太夸张，所以没有保留。底板的边缘（顶部内侧的柔光、左上亮右下再亮一点的描边，`LiquidGlass.drawGlassEdge`）跟着底板一起淡出。小米 MFTR0 实测（整屏扩散的版本，同一组按键各测 2–3 次）：GPU 90 分位从 12–13ms 变成 15–16ms。以前没保留玻璃底板，是因为要给聚焦磁贴下面的名字留位置；现在第一排不显示名称，这个问题没有了。
 - **右上角**（`HomeChrome.StatusPill`）：按钮里只有网络和控制中心图标，进入网格、大时钟滚走后才加上时间，所以屏幕上不会同时出现两个时间。单排加「时钟：右上」时，时间和天气是按钮左边的一行字（`CornerClock`），不放进按钮。
@@ -132,6 +133,7 @@ site/update/                        电视升级页二维码打开的页面：�
 - **设置**（个性化 → 主屏幕，只在有提供方时出现）：「顶部内容：跟随焦点（默认）/ 关」（`AerialSettings.topShelf`），「样式：全屏海报（默认）/ 卡片行」（`topShelfStyle`）。控制中心有一行「顶部内容」，按 OK 在跟随焦点和关之间切换（想临时回到纯壁纸时一步就到，面板背后的主页截图随之重拍）；样式是设一次就不动的外观，只放在个性化里。`ConfigReceiver --ez top_shelf true|false`、`--es top_shelf_style poster|cards`。
 - **分区**：在 shelf 里切换。内容上方是「App 名 + 分区标签」（只有一个分区时只写名字），从海报的「打开」按钮或卡片按上到标签，左右移到哪个标签就显示哪个分区，按下回到内容，再按上到状态按钮。每个 App 上次看的分区记在 `AerialSettings.shelfSections`（按包名）；那个分区空了就显示第一个有内容的（`ShelfChoice.resolve`，有单测）。
 - **全屏海报**（仿 tvOS 的 TV App）：当前条目的大剧照（`backdrop_uri`，没有就用 `image_uri`）铺满原来壁纸的位置，下方和左侧的压暗、顶部一点压暗在解码时用 CPU 烘焙进图里（不在每帧画渐变）；左侧是 Logo（没有就用大号片名）、副标题、简介（2–3 行）、进度条、「打开」按钮和条目指示点。焦点停在第一排这个 App 的磁贴上时每 8 秒换一张（`POSTER_TURN_MS`，新图在旧图上 600 ms 淡入，文字 400 ms 交叉淡化）；按上进入「打开」按钮，左右切条目并停止自动轮换（直到焦点离开这个 App），OK 打开，Back 或下回第一排。
+  - tvOS 化（2026-11-30）：焦点从第一排按上进入海报时，第一排（磁贴和名字）向下滑出屏幕、海报文字移到原来第一排的位置并放大到完整尺寸（`posterOpen`，临界阻尼弹簧；下 / Back 回来时反过来）。文字块按完整尺寸排版（Logo 最大 460×150dp，没有 Logo 时 40sp 片名，信息行、3 行简介、带播放图标的「打开」），第一排上方空间不够时整体按比例缩小（`posterFit`，从左下角缩放，不重新排版）。剧照缓慢推移（Ken Burns：同一张图的图层放大 6%、左移 2%，20 秒一次后停住，不额外画任何东西）只在焦点进入海报、海报展开后进行；焦点停在第一排磁贴上时剧照静止，只有自动轮换（户主 2026-11-30：首页空闲时不跑持续动画）；退出海报时停在原处、下次接着走；流畅模式不做。条目指示点：当前条目是一个静止的长条，不逐帧填充，轮换的计时是普通等待，两次换图之间不画任何东西。
   - 性能：剧照按屏幕像素（`Wallpapers.screenW/H`）降采样解码，在 IO 线程逐张读，`ShelfPictures` 最多留 3 张（当前、下一张预读、正在淡出的那张），shelf 消失或 `onTrimMemory` 时清掉。海报完全显示时壁纸那一层（`HomeBackground`，含底板）不画，每帧仍只有一次全屏绘制；动态壁纸的影片在海报下面暂停。
 - **卡片行**：卡片就是 `AppTile`（同样的放大、白框、阴影、连续圆角，名字常显略暗，加副标题和底部进度条），图在 IO 线程解码，圆角面由 `TileFaces.prepareAt` 在后台做好才显示。左右在卡片间移动，两端 `Cancel`（同 #211），整排随焦点横向滚动。
 - **焦点**：第一排磁贴上键到 shelf（海报的「打开」或上次的卡片）；shelf 下键回到上来时的磁贴，Back 也回第一排（不启动屏保），Menu 打开控制中心。状态按钮是从 shelf 上来的时，下/左/右回到 shelf（同 #703 #1215 的做法）。浮层关闭后焦点回到 shelf。
@@ -159,6 +161,15 @@ site/update/                        电视升级页二维码打开的页面：�
    - `glyph`：完全用 Aerial 自己画的线条图标，给图标和横幅都只有名字的 App（我的电视）；
    - `keepColors`：不走下面的统一风格，保留图标原来的颜色（当贝市场的浮雕字、T惠购的红丝带）。
    每条都注明在哪台电视的 App 上核对过。改完用 `TileSheet` 出图对比。
+
+**App 自己声明的两层磁贴**（2026-11-30，`AppCatalog.layered`、`TileArtFactory.fromLayers`、`TileLayers`）：任何 App 都可以在 `<application>` 里放两条 meta-data，把 tvOS 那种分层图标给 Aerial：
+
+```xml
+<meta-data android:name="app.orchard.tv.tile.background" android:resource="@drawable/aerial_tile_background" />
+<meta-data android:name="app.orchard.tv.tile.foreground" android:resource="@drawable/aerial_tile_foreground" />
+```
+
+两张都是 16:9、同样大小的可绘制资源（位图或矢量都行），背景铺满磁贴，前景只有标志、其余透明；两条都有才用。Aerial 用 `getResourcesForApplication` 读，在后台线程按磁贴的像素尺寸栅格化（矢量因此和屏幕一样清楚），进 `TileDiskCache`（键里有 `lastUpdateTime`，App 更新就重画；本版 `ART` 升到 6，旧缓存全部重画）。优先级在精选图标库（`TileRecipes`，有配方的 App 仍按配方画）之后、TV 横幅之前：App 专门为 Aerial 画的分层图优于横幅。手机页换的图和图标库仍在它前面。聚焦时和自适应图标一样，前景随倾斜相对背景位移；两层的磁贴在放大时会自己轻轻摆一下（`leanY` 3.5°、`leanX` −1.5° 再弹回），让视差和一条随倾斜移动的淡斜向高光（只画在磁贴范围内）看得见。流畅模式和减少动态效果时不摆、不画高光。
 3. **TV 横幅**。不够宽的「横幅」（有的 App 把方形图标再声明一次，比如遥遥电视助手）不算横幅。
 4. **自适应图标**：背景层铺满，前景层单独保存，倾斜时做视差。前景超出安全区，或背景层自己有图形（Google 时钟的蓝色圆盘），就当整张图标处理。
 5. **满底色的方形图标**（大多数国内 App）：底色铺满磁贴，图标边缘渐隐进底色。底色取上下边的中位数，并要求 6 成以上的边缘像素接近它，所以角上的小标（WPS 的「TV」）、碰到边的 logo 不影响判断。上下颜色差太多的（小米视频头条：上白下红）不算底板。

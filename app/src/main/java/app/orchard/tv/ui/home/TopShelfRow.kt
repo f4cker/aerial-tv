@@ -85,7 +85,8 @@ internal fun TopShelfRow(
     header: @Composable () -> Unit,
     onFocused: (ShelfItem) -> Unit,
     focusedIndex: Int,
-    onOpen: (Intent) -> Unit,
+    /** The card's activity, and the card's rectangle in the window, which the app grows out of. */
+    onOpen: (Intent, Rect?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -131,7 +132,7 @@ internal fun TopShelfRow(
                     enabled = enabled,
                     moving = false,
                     onFocused = { onFocused(item) },
-                    onClick = { _ -> ShelfLaunch.intent(item.intentUri, section.source.pkg)?.let(onOpen) },
+                    onClick = { bounds -> ShelfLaunch.intent(item.intentUri, section.source.pkg)?.let { onOpen(it, bounds?.asFocusedTile()) } },
                     onLongPress = { },
                     modifier = Modifier.offset {
                         IntOffset(
