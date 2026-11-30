@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -122,6 +123,8 @@ fun VideoWallpaper(
     cover: Animatable<Float, *>,
     /** Home has gone behind an app (not a screensaver): the frame may hold the decoder a moment (leaveOnPicture). */
     behindApp: Boolean = false,
+    /** A top shelf trailer wants to play over Home: stopped, the film lets go of its decoder now (LiveWallpaper). */
+    yieldDecoder: Boolean = false,
 ) {
     val context = LocalContext.current
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
@@ -316,8 +319,16 @@ fun VideoWallpaper(
         scope.launch { cover.snapTo(0f) }
         true
     }
+    var yields by remember { mutableIntStateOf(0) }
+    LaunchedEffect(yieldDecoder, play) {
+        if (!yieldDecoder || play || player == null) return@LaunchedEffect
+        DiagLog.i("video wallpaper lets go for a top shelf trailer")
+        letGo()
+        cover.snapTo(0f)
+        yields++
+    }
 
-    LaunchedEffect(play, stops) {
+    LaunchedEffect(play, stops, yields) {
         if (play) {
             // A frame still read from the file behind an app (frameOf, the player let go) holds a
             // hardware decoder: the film waits for it a little rather than fail beside it.

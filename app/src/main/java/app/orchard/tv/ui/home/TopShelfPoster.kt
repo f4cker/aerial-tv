@@ -164,7 +164,8 @@ private const val DRIFT_MS = 20_000
  * screen goes still again (AGENTS.md: no animation runs on and on while Home sits idle). Not on
  * a low-end TV (Effects: Lite), where it is one more full-screen draw each frame for that time.
  *
- * A trailer playing ([trailer], PosterTrailer) shows through as the picture fades, under [shade].
+ * A trailer playing ([trailer], PosterTrailer) shows through as the picture fades, then [shade]
+ * comes in over it: one after the other, never both drawn in a frame.
  */
 @Composable
 internal fun PosterBackdrop(
@@ -187,7 +188,7 @@ internal fun PosterBackdrop(
         }
         if (bmp != null) Canvas(
             Modifier.fillMaxSize().graphicsLayer {
-                this.alpha = alpha() * (1f - trailer())
+                this.alpha = alpha() * PosterTrailerState.backdropAlpha(trailer())
                 compositingStrategy = CompositingStrategy.ModulateAlpha
                 val m = moved.value
                 // Grown about the middle by 6% at most, so the 2% it moves never shows an edge.
@@ -199,11 +200,11 @@ internal fun PosterBackdrop(
             drawImage(bmp, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()), filterQuality = FilterQuality.Low)
         }
     }
-    // Over the trailer the picture's shading stays, so the text keeps it under it: one full-screen
-    // draw, as the picture was.
+    // Over the trailer the picture's shading comes back, so the text keeps it under it: one
+    // full-screen draw, as the picture was, and only once the picture is gone (shadeAlpha).
     if (shade != null) Canvas(
         Modifier.fillMaxSize().graphicsLayer {
-            this.alpha = alpha() * trailer()
+            this.alpha = alpha() * PosterTrailerState.shadeAlpha(trailer())
             compositingStrategy = CompositingStrategy.ModulateAlpha
         },
     ) {

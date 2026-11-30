@@ -138,10 +138,20 @@ class ShelfTrailersTest {
     }
 
     /** A player that does what it is told, and says what was done with it. */
-    private class FakePlayback(val starts: Boolean = true, val ends: CompletableDeferred<Boolean> = CompletableDeferred(true)) : TrailerPlayback {
+    private class FakePlayback(
+        val starts: Boolean = true,
+        val ends: CompletableDeferred<Boolean> = CompletableDeferred(true),
+        val throws: Boolean = false,
+    ) : TrailerPlayback {
         var started = 0
         var released = 0
-        override suspend fun start(trailer: ShelfTrailer): Boolean { started++; return starts }
+        override suspend fun start(trailer: ShelfTrailer): Boolean {
+            started++
+            // As Media3 does for an HLS address without its module.
+            if (throws) throw IllegalStateException("no media source for application/x-mpegURL")
+            return starts
+        }
+        override fun durationMs() = 30_000L
         override suspend fun finish(): Boolean = ends.await()
         override fun release() { released++ }
     }
@@ -153,13 +163,22 @@ class ShelfTrailersTest {
         var asked = 0
         val players = ArrayList<FakePlayback>()
 
-        suspend fun go(answer: ShelfTrailer?, player: () -> FakePlayback = { FakePlayback() }, firstFrameMs: Long = 1_000L) = runTrailer(
+        suspend fun go(
+            answer: ShelfTrailer?,
+            player: () -> FakePlayback = { FakePlayback() },
+            firstFrameMs: Long = 1_000L,
+            ready: Boolean = true,
+            limit: (Long) -> Long = ::trailerPlayLimit,
+            ask: suspend () -> ShelfTrailer? = { answer },
+        ) = runTrailer(
             id = "flick|recent|a", stillMs = 1L, firstFrameMs = firstFrameMs, addresses = addresses,
-            ask = { asked++; answer },
+            ask = { asked++; ask() },
+            ready = { ready },
             open = { player().also { players += it } },
             show = { shows += it },
             cut = { cuts++ },
             phase = { phases += it },
+            limit = limit,
         )
     }
 
@@ -210,10 +229,14 @@ class ShelfTrailersTest {
         val slow = object : TrailerPlayback {
             var released = 0
             override suspend fun start(trailer: ShelfTrailer): Boolean = CompletableDeferred<Boolean>().await()
+            override fun durationMs() = 0L
             override suspend fun finish() = true
             override fun release() { released++ }
         }
-        val played = runTrailer("x", 1L, 20L, run.addresses, { trailer(0L) }, { slow }, { run.shows += it }, { run.cuts++ }, { run.phases += it })
+        val played = runTrailer(
+            id = "x", stillMs = 1L, firstFrameMs = 20L, addresses = run.addresses, ask = { trailer(0L) }, ready = { true },
+            open = { slow }, show = { run.shows += it }, cut = { run.cuts++ }, phase = { run.phases += it },
+        )
         assertFalse(played)
         assertEquals(1, slow.released)
         assertTrue(run.addresses.failed("x"))
@@ -239,11 +262,88 @@ class ShelfTrailersTest {
     fun leavingDuringTheStillAsksNothing() = runBlocking {
         val run = Run()
         val job = async(start = CoroutineStart.UNDISPATCHED) {
-            runTrailer("y", 60_000L, 1_000L, run.addresses, { run.asked++; trailer(0L) }, { FakePlayback() }, {}, {}, { run.phases += it })
+            runTrailer(
+                id = "y", stillMs = 60_000L, firstFrameMs = 1_000L, addresses = run.addresses, ask = { run.asked++; trailer(0L) },
+                ready = { true }, open = { FakePlayback() }, show = {}, cut = {}, phase = { run.phases += it },
+            )
         }
         job.cancel()
         job.join()
         assertEquals(0, run.asked)
-        assertEquals(listOf(TrailerPhase.Still), run.phases)
+        assertEquals(TrailerPhase.Still, run.phases.last())
+        assertFalse(TrailerPhase.Asking in run.phases)
+    }
+
+    @Test
+    fun aThrowingPlayerFallsBackWithoutACrash() = runBlocking {
+        val run = Run()
+        assertFalse(run.go(trailer(0L), { FakePlayback(throws = true) }))
+        assertEquals(1, run.players.single().released)
+        assertTrue(run.addresses.failed("flick|recent|a"))
+        assertEquals(TrailerPhase.Still, run.phases.last())
+    }
+
+    @Test
+    fun aThrowingQuestionIsNoTrailer() = runBlocking {
+        val run = Run()
+        assertFalse(run.go(null, ask = { throw IllegalStateException("provider died") }))
+        assertTrue(run.players.isEmpty())
+        assertTrue(run.addresses.failed("flick|recent|a"))
+    }
+
+    @Test
+    fun leavingWhileAskingGoesBackToStill() = runBlocking {
+        val run = Run()
+        val never = CompletableDeferred<ShelfTrailer?>()
+        val job = async(start = CoroutineStart.UNDISPATCHED) { run.go(null, ask = { never.await() }) }
+        while (run.phases.lastOrNull() != TrailerPhase.Asking) yield()
+        job.cancel()
+        job.join()
+        assertEquals(TrailerPhase.Still, run.phases.last())
+        assertTrue(run.players.isEmpty())
+        assertFalse(run.addresses.failed("flick|recent|a"))
+    }
+
+    @Test
+    fun aDecoderNotLetGoKeepsThePictureAndMayTryAgain() = runBlocking {
+        val run = Run()
+        assertFalse(run.go(trailer(0L), ready = false))
+        assertTrue(run.players.isEmpty())
+        assertFalse(run.addresses.failed("flick|recent|a"))
+        assertEquals(TrailerPhase.Still, run.phases.last())
+    }
+
+    @Test
+    fun aStreamThatNeverEndsStopsAtTheLimit() = runBlocking {
+        val run = Run()
+        var asked = -1L
+        val played = run.go(trailer(0L), { FakePlayback(ends = CompletableDeferred()) }, limit = { asked = it; 30L })
+        assertTrue(played)
+        assertEquals(30_000L, asked)
+        assertEquals(listOf(true, false), run.shows)
+        assertEquals(1, run.players.single().released)
+    }
+
+    @Test
+    fun thePlayLimitIsTheLengthAndALittleAtMostFourMinutes() {
+        assertEquals(TRAILER_MAX_MS, trailerPlayLimit(0L))
+        assertEquals(45_000L, trailerPlayLimit(30_000L))
+        assertEquals(TRAILER_MAX_MS, trailerPlayLimit(195_200L + TRAILER_MAX_MS))
+        assertEquals(210_200L, trailerPlayLimit(195_200L))
+    }
+
+    @Test
+    fun redirectsAreCheckedHopByHop() {
+        val from = "https://vt3.doubanio.com/a/b.mp4"
+        assertEquals("https://vt1.doubanio.com/c.mp4", TrailerRedirect.next(from, "https://vt1.doubanio.com/c.mp4", 1))
+        assertEquals("https://vt3.doubanio.com/a/c.mp4", TrailerRedirect.next(from, "c.mp4", 1))
+        assertNull(TrailerRedirect.next(from, "http://vt1.doubanio.com/c.mp4", 1))
+        assertNull(TrailerRedirect.next("http://127.0.0.1:8096/t", "http://api.open-meteo.com/x", 1))
+        assertNull(TrailerRedirect.next(from, "https://u:p@evil.example/c.mp4", 1))
+        assertNull(TrailerRedirect.next(from, null, 1))
+        assertNull(TrailerRedirect.next(from, "https://vt1.doubanio.com/c.mp4", TrailerRedirect.MAX_HOPS + 1))
+        assertTrue(TrailerRedirect.sameOrigin("https://a.com/x", "https://A.com:443/y"))
+        assertFalse(TrailerRedirect.sameOrigin("https://a.com/x", "https://b.com/x"))
+        assertFalse(TrailerRedirect.sameOrigin("http://127.0.0.1:1/x", "http://127.0.0.1:2/x"))
     }
 }

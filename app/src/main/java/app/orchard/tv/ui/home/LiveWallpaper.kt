@@ -171,6 +171,12 @@ fun LiveWallpaper(
     /** When a key was last pressed (uptimeMillis): a slow copy of the stopped film waits for quiet. Read, not observed. */
     lastInputAt: () -> Long = { 0L },
     live: LiveFilm,
+    /**
+     * A top shelf trailer wants to play over Home (PosterTrailer): stopped, the film lets go of its
+     * decoder now rather than after KEEP_STOPPED_MS (some TVs have one video path), and goes on
+     * from where it was once it moves again, as from an app.
+     */
+    yieldDecoder: Boolean = false,
 ) {
     val context = LocalContext.current
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
@@ -462,8 +468,17 @@ fun LiveWallpaper(
         scope.launch { cover.snapTo(0f) }
         true
     }
+    var yields by remember { mutableIntStateOf(0) }
+    LaunchedEffect(yieldDecoder, play) {
+        if (!yieldDecoder || play || player == null) return@LaunchedEffect
+        DiagLog.i("wallpaper film lets go for a top shelf trailer")
+        release()
+        cover.snapTo(0f)
+        // Its stopped film's work (the picture from its frame) ends with it.
+        yields++
+    }
 
-    LaunchedEffect(play, stops) {
+    LaunchedEffect(play, stops, yields) {
         live.stopped = false
         if (play) {
             // Let go past its picture (into an app, or a screensaver of its own), it goes on from

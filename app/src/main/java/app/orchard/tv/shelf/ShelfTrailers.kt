@@ -89,23 +89,48 @@ interface TrailerPlayback {
     /** Starts [trailer]; true once its first frame is on screen, false if it failed first. */
     suspend fun start(trailer: ShelfTrailer): Boolean
 
+    /** How long it runs, ms, once known; 0 or less when not. */
+    fun durationMs(): Long
+
     /** True once it played to the end, false if it failed on the way. */
     suspend fun finish(): Boolean
 
-    /** Lets go of the player, its decoder and its connection. */
+    /** Lets go of the player, its decoder and its connection. Again is nothing. */
     fun release()
 }
 
 /** Where a poster's trailer is: [Still] until it shows ([Playing]), and back. */
 enum class TrailerPhase { Still, Asking, Loading, Playing }
 
+/** How long a trailer may hold the poster at most, whatever its stream says. */
+const val TRAILER_MAX_MS = 4 * 60_000L
+
+/**
+ * How long a trailer of [durationMs] (0 or less: unknown) may play before the picture comes back:
+ * its length and a little, never more than [TRAILER_MAX_MS]. A stream that never ends still does.
+ */
+fun trailerPlayLimit(durationMs: Long): Long =
+    if (durationMs <= 0) TRAILER_MAX_MS else minOf(TRAILER_MAX_MS, durationMs + 15_000L)
+
+/** [block]'s value, or null if it threw: anything but a cancellation is a failure to fall back from. */
+private inline fun <T> attempt(block: () -> T): T? = try {
+    block()
+} catch (e: kotlinx.coroutines.CancellationException) {
+    throw e
+} catch (e: Exception) {
+    null
+}
+
 /**
  * One title's trailer on the poster, as on tvOS: its picture for [stillMs], then its address
- * ([addresses], [ask]), a player ([open]) that the picture gives way to once the first frame is in
- * ([show] true), and back to the picture at the end ([show] false). True when it played to the end
- * (the poster then goes on to the next title); false when there was none or it failed, and then
- * [id] is not tried again. Cancelled (the title changed, focus left, Home went), the player is let
- * go at once and the trailer [cut] off. [firstFrameMs] bounds the wait for the first frame: a slow network falls back too.
+ * ([addresses], [ask]), the decoder free ([ready], else the picture stays, to be tried again), a
+ * player ([open]) that the picture gives way to once the first frame is in ([show] true), and back
+ * to the picture at the end ([show] false), at the latest after [trailerPlayLimit]. True when it
+ * played through (the poster then goes on to the next title); false when there was none or it
+ * failed, and then [id] is not tried again. Any failure, a throw included, is only that (no crash);
+ * a cancellation (the title changed, focus left, Home went) goes on up, the player let go at once,
+ * the trailer [cut] off and the phase back to [TrailerPhase.Still]. [firstFrameMs] bounds the wait
+ * for the first frame: a slow network falls back too.
  */
 suspend fun runTrailer(
     id: String,
@@ -113,34 +138,40 @@ suspend fun runTrailer(
     firstFrameMs: Long,
     addresses: TrailerAddresses,
     ask: suspend () -> ShelfTrailer?,
+    ready: suspend () -> Boolean,
     open: () -> TrailerPlayback,
     show: suspend (Boolean) -> Unit,
     /** Takes the trailer off the screen at once, no fade: it was cut short. */
     cut: () -> Unit,
     phase: (TrailerPhase) -> Unit,
+    limit: (Long) -> Long = ::trailerPlayLimit,
 ): Boolean {
     phase(TrailerPhase.Still)
     if (addresses.failed(id)) return false
-    delay(stillMs)
-    phase(TrailerPhase.Asking)
-    val trailer = addresses.get(id, ask)
-    if (trailer == null) {
-        addresses.fail(id)
-        phase(TrailerPhase.Still)
-        return false
-    }
-    phase(TrailerPhase.Loading)
-    val player = open()
+    var player: TrailerPlayback? = null
     var shown = false
     try {
-        if (withTimeoutOrNull(firstFrameMs) { player.start(trailer) } != true) {
+        delay(stillMs)
+        phase(TrailerPhase.Asking)
+        val trailer = addresses.get(id) { attempt { ask() } }
+        if (trailer == null) {
+            addresses.fail(id)
+            return false
+        }
+        // Not failed: the wallpaper's film may let go of its decoder another time.
+        if (!ready()) return false
+        phase(TrailerPhase.Loading)
+        val p = attempt(open)
+        player = p
+        if (p == null || withTimeoutOrNull(firstFrameMs) { attempt { p.start(trailer) } } != true) {
             addresses.fail(id)
             return false
         }
         phase(TrailerPhase.Playing)
         shown = true
         show(true)
-        val ended = player.finish()
+        // Past its limit it counts as played through.
+        val ended = withTimeoutOrNull(limit(p.durationMs())) { attempt { p.finish() } ?: false } ?: true
         if (!ended) addresses.fail(id)
         // Its last frame holds while the picture comes back over it.
         show(false)
@@ -148,7 +179,31 @@ suspend fun runTrailer(
         return ended
     } finally {
         if (shown) cut()
-        player.release()
+        player?.release()
         phase(TrailerPhase.Still)
+    }
+}
+
+/**
+ * A trailer's redirects, followed by hand (TrailerHttpSource): each hop must itself be an address
+ * Aerial plays ([ShelfTrailerAddress.accept]), at most [MAX_HOPS] of them, and the source's headers
+ * go only to the origin it named.
+ */
+object TrailerRedirect {
+    const val MAX_HOPS = 3
+
+    /** Where [location] (absolute or relative to [from]) leads on hop [hop] (1-based), or null to stop there. */
+    fun next(from: String, location: String?, hop: Int): String? {
+        if (location.isNullOrEmpty() || hop > MAX_HOPS) return null
+        val to = runCatching { URI(from).resolve(URI(location)).toString() }.getOrNull() ?: return null
+        return ShelfTrailerAddress.accept(to)
+    }
+
+    /** Same scheme, host and port: the source's User-Agent and Referer may go there. */
+    fun sameOrigin(a: String, b: String): Boolean {
+        val x = runCatching { URI(a) }.getOrNull() ?: return false
+        val y = runCatching { URI(b) }.getOrNull() ?: return false
+        fun port(u: URI) = if (u.port >= 0) u.port else if (u.scheme == "https") 443 else 80
+        return x.scheme == y.scheme && x.host.equals(y.host, ignoreCase = true) && port(x) == port(y)
     }
 }

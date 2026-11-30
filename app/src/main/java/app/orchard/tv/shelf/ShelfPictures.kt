@@ -8,7 +8,9 @@ import android.graphics.Paint
 import android.graphics.Shader
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.withLock
 import kotlin.math.roundToInt
 
@@ -91,11 +93,20 @@ object ShelfPictures {
      * The poster's shading alone, for over its trailer (PosterTrailer), where the picture with it
      * baked in gives way: a quarter of the screen's size (it is only gradients, drawn scaled up).
      */
-    fun shadeOnly(w: Int, h: Int): ImageBitmap {
-        val out = Bitmap.createBitmap((w / 4).coerceAtLeast(1), (h / 4).coerceAtLeast(1), Bitmap.Config.ARGB_8888)
-        shade(Canvas(out), out.width.toFloat(), out.height.toFloat())
-        return out.asImageBitmap()
+    suspend fun shadeOnly(w: Int, h: Int): ImageBitmap {
+        val key = "${w}x$h"
+        shades?.takeIf { it.first == key }?.let { return it.second }
+        // Painted once, off the main thread, and kept (a few hundred KB).
+        val made = withContext(Dispatchers.Default) {
+            val out = Bitmap.createBitmap((w / 4).coerceAtLeast(1), (h / 4).coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+            shade(Canvas(out), out.width.toFloat(), out.height.toFloat())
+            out.asImageBitmap()
+        }
+        shades = key to made
+        return made
     }
+
+    @Volatile private var shades: Pair<String, ImageBitmap>? = null
 
     private fun shade(c: Canvas, w: Float, h: Float) {
         fun band(x0: Float, y0: Float, x1: Float, y1: Float, colors: IntArray, stops: FloatArray) {

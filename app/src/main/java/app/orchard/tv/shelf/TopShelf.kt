@@ -290,14 +290,21 @@ object TopShelf {
             }
         }.onFailure { DiagLog.i("top shelf ${source.pkg}: ${it.javaClass.simpleName} ${it.message}") }.getOrDefault(emptyList())
 
+    /**
+     * Trailer questions have threads of their own, two at most: a source that never answers one
+     * holds up neither the shelves' reads and pictures ([io]) nor more than one other source.
+     */
+    private val trailerIo = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(2))
+
     /** The last trailer question to each source, by authority: one at a time per source (main thread). */
     private val asking = HashMap<String, Job>()
 
     /**
      * [source]'s trailer for [key] in [sectionId] (`content://<authority>/trailer?section=&key=`), or
      * null: none, or no answer within [ShelfLimits.TRAILER_MS] (the question is then cancelled). A
-     * source still answering the one before is let finish first, within the same time: a slow
-     * source holds up only its own trailers. Called on the main thread.
+     * source still answering the one before (it may not heed the cancel) is let finish first, within
+     * the same time, and no second question goes to it meanwhile: a slow source holds up only its own
+     * trailers. Called on the main thread.
      */
     internal suspend fun trailer(context: Context, source: ShelfSource, sectionId: String, key: String): ShelfTrailer? {
         val app = context.applicationContext
@@ -308,7 +315,7 @@ object TopShelf {
             val uri = Uri.Builder().scheme("content").authority(source.authority).appendPath("trailer")
                 .appendQueryParameter("section", sectionId).appendQueryParameter("key", key).build()
             val signal = CancellationSignal()
-            val job = io.async {
+            val job = trailerIo.async {
                 runCatching {
                     if (app.packageManager.resolveContentProvider(source.authority, 0)?.packageName != source.pkg) return@runCatching null
                     app.contentResolver.query(uri, null, null, null, null, signal)?.use(ShelfCursors::trailer)
