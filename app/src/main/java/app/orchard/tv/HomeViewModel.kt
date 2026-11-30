@@ -148,6 +148,12 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
      */
     var homeResetPending by mutableStateOf(false)
 
+    /**
+     * Back in front from an app opened from this tile (its key, and when): the tile draws the app
+     * back into itself (HomeScreen), the reverse of the scale-up it opened with.
+     */
+    var landing by mutableStateOf<Pair<String, Long>?>(null)
+
     /** When a key, a touch or coming back to the front last reset the idle timer (uptime ms). */
     var lastInputAt by mutableLongStateOf(0L)
 

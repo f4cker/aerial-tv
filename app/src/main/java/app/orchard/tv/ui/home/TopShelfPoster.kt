@@ -27,6 +27,17 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import app.orchard.tv.ui.theme.GlyphIcon
+import app.orchard.tv.ui.theme.Glyph
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
@@ -139,19 +150,37 @@ internal fun ShelfTabs(
     }
 }
 
+/** How long a title's picture takes to drift in once (Ken Burns), then it holds. */
+private const val DRIFT_MS = 20_000
+
 /**
  * The poster's picture over the whole screen, where the wallpaper was: the title's backdrop with
  * its shading baked in (ShelfPictures), a new one fading in over the old. Opaque once in, so Home
  * draws no wallpaper under it (HomeScreen): still one full-screen draw a frame.
+ *
+ * With [drift], each picture slowly comes closer and moves a little to the left (Ken Burns, as on
+ * Apple TV): the same image under a layer's scale and offset, so the GPU draws it once a frame as
+ * it would anyway, no second picture and no shader. Once, over [DRIFT_MS], then it holds, so the
+ * screen goes still again (AGENTS.md: no animation runs on and on while Home sits idle). Not on
+ * a low-end TV (Effects: Lite), where it is one more full-screen draw each frame for that time.
  */
 @Composable
-internal fun PosterBackdrop(image: ImageBitmap?, fades: Boolean, alpha: () -> Float) {
+internal fun PosterBackdrop(image: ImageBitmap?, fades: Boolean, drift: Boolean, alpha: () -> Float) {
     // Without [fades] (a low-end TV) the new picture replaces the old in one frame.
     Dissolve(image, durationMs = if (fades) 600 else 0, easing = Motion.EaseOut, modifier = Modifier.fillMaxSize(), label = "poster") { bmp ->
+        val moved = remember(bmp) { Animatable(0f) }
+        LaunchedEffect(bmp, drift) {
+            if (drift && bmp != null) moved.animateTo(1f, tween(DRIFT_MS, easing = LinearEasing)) else moved.snapTo(0f)
+        }
         if (bmp != null) Canvas(
             Modifier.fillMaxSize().graphicsLayer {
                 this.alpha = alpha()
                 compositingStrategy = CompositingStrategy.ModulateAlpha
+                val m = moved.value
+                // Grown about the middle by 6% at most, so the 2% it moves never shows an edge.
+                scaleX = 1f + 0.06f * m
+                scaleY = 1f + 0.06f * m
+                translationX = -0.02f * size.width * m
             },
         ) {
             drawImage(bmp, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()), filterQuality = FilterQuality.Low)
@@ -160,13 +189,15 @@ internal fun PosterBackdrop(image: ImageBitmap?, fades: Boolean, alpha: () -> Fl
 }
 
 /** How much the poster's text block takes at most, logo to button: under it a smaller one. */
-internal val PosterFull = 300.dp
+internal val PosterFull = 330.dp
 
 /**
- * The poster's front, over its picture at the left, as Apple TV's TV app lays it out: the tabs,
- * the title's logo (or its name set large), what it is, a few lines of its summary, how far it
- * was watched, then an Open button with a dot for each title. On the button, Left and Right go
- * through the titles; OK opens the one showing.
+ * The poster's front, over its picture at the left, as Apple TV's TV app (tvOS 26) lays it out:
+ * the tabs, the title's logo large (or its name set large), a line of what it is, a few lines of
+ * its summary, how far it was watched, then the Open button and a dot for each title. The dot of
+ * the title showing is drawn long, and fills over its turn while the titles turn by themselves
+ * ([turn]). On the button, Left and Right go through the titles; OK opens the one showing, the
+ * app growing out of this block ([onOpen]'s rectangle).
  */
 @Composable
 internal fun PosterFront(
@@ -184,16 +215,21 @@ internal fun PosterFront(
     onStep: (Int) -> Unit,
     /** Cross-fade from one title to the next; not on a low-end TV. */
     fades: Boolean,
-    onOpen: (Intent) -> Unit,
+    /** How far into its turn the title is, 0..1, while they turn by themselves; null when they do not. */
+    turn: (() -> Float)?,
+    /** How far the poster is opened over the whole screen (HomeScreen's posterOpen), 0..1. */
+    open: () -> Float,
+    onOpen: (Intent, Rect?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
-    val logoW = if (compact) 280.dp else 340.dp
-    val logoH = if (compact) 56.dp else 96.dp
-    Column(modifier.width(480.dp)) {
+    val logoW = if (compact) 320.dp else 460.dp
+    val logoH = if (compact) 84.dp else 150.dp
+    var block by remember { mutableStateOf<Rect?>(null) }
+    Column(modifier.width(520.dp).onGloballyPositioned { block = it.boundsInWindow() }) {
         tabs()
-        Spacer(Modifier.height(if (compact) 8.dp else 16.dp))
+        Spacer(Modifier.height(if (compact) 10.dp else 18.dp))
         AnimatedContent(
             targetState = item,
             transitionSpec = { fadeIn(tween(if (fades) 400 else 0, easing = Motion.EaseOut)) togetherWith fadeOut(tween(if (fades) 400 else 0, easing = Motion.EaseOut)) },
@@ -217,39 +253,36 @@ internal fun PosterFront(
                 } else {
                     BasicText(
                         it.title,
-                        style = Type.LargeTitle.copy(fontSize = if (compact) 26.sp else 32.sp, fontWeight = FontWeight.W700, shadow = TextShadow),
+                        style = Type.LargeTitle.copy(fontSize = if (compact) 30.sp else 40.sp, fontWeight = FontWeight.W700, shadow = TextShadow, lineHeight = if (compact) 34.sp else 44.sp),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 500.dp),
                     )
                 }
                 it.subtitle?.let { sub ->
-                    Spacer(Modifier.height(6.dp))
-                    BasicText(sub, style = Type.Body.copy(color = Color.White.copy(alpha = 0.85f), shadow = TextShadow), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                it.summary?.let { text ->
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(10.dp))
                     BasicText(
-                        text,
-                        style = Type.Callout.copy(color = Color.White.copy(alpha = 0.8f), shadow = TextShadow, lineHeight = 18.sp),
-                        maxLines = if (compact) 2 else 3,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = 440.dp),
+                        sub,
+                        style = Type.Callout.copy(color = Color.White.copy(alpha = 0.72f), fontWeight = FontWeight.W600, shadow = TextShadow),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
-                it.progress?.let { p ->
-                    Spacer(Modifier.height(10.dp))
-                    Canvas(Modifier.width(220.dp).height(4.dp)) {
-                        val r = CornerRadius(size.height / 2)
-                        drawRoundRect(Color.White.copy(alpha = 0.3f), cornerRadius = r)
-                        drawRoundRect(Color.White, size = Size(size.width * p.coerceIn(0f, 1f), size.height), cornerRadius = r)
-                    }
+                it.summary?.let { text ->
+                    Spacer(Modifier.height(8.dp))
+                    BasicText(
+                        text,
+                        style = Type.Body.copy(color = Color.White.copy(alpha = 0.86f), shadow = TextShadow, lineHeight = 19.sp),
+                        maxLines = if (compact) 2 else 3,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 460.dp),
+                    )
                 }
             }
         }
-        Spacer(Modifier.height(if (compact) 10.dp else 16.dp))
+        Spacer(Modifier.height(if (compact) 12.dp else 18.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Pressable(
-                onClick = { ShelfLaunch.intent(item.intentUri, section.source.pkg)?.let(onOpen) },
+                onClick = { ShelfLaunch.intent(item.intentUri, section.source.pkg)?.let { onOpen(it, block) } },
                 enabled = enabled,
                 focusRequester = requester,
                 onKey = { e ->
@@ -273,38 +306,67 @@ internal fun PosterFront(
                     if (state.focused) Palette.Focus else Color.White.copy(alpha = 0.22f),
                     tween(140, easing = Motion.EaseOut), label = "poster-open",
                 )
-                BasicText(
-                    stringResource(R.string.top_shelf_open),
-                    style = Type.Headline.copy(color = if (state.focused) Palette.OnFocus else Color.White),
+                val fg = if (state.focused) Palette.OnFocus else Color.White
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .background(bg, RoundedCornerShape(50))
-                        .padding(horizontal = 22.dp, vertical = 8.dp),
-                )
+                        .height(40.dp)
+                        .padding(horizontal = 22.dp),
+                ) {
+                    GlyphIcon(Glyph.Play, fg, 14.dp)
+                    Spacer(Modifier.width(8.dp))
+                    BasicText(stringResource(R.string.top_shelf_open), style = Type.Headline.copy(color = fg))
+                }
+            }
+            item.progress?.let { p ->
+                // How far it was watched, beside Open, as the TV app shows it.
+                Spacer(Modifier.width(14.dp))
+                Canvas(Modifier.width(120.dp).height(4.dp)) {
+                    val r = CornerRadius(size.height / 2)
+                    drawRoundRect(Color.White.copy(alpha = 0.3f), cornerRadius = r)
+                    drawRoundRect(Color.White, size = Size(size.width * p.coerceIn(0f, 1f), size.height), cornerRadius = r)
+                }
             }
             if (count > 1) {
-                Spacer(Modifier.width(18.dp))
-                Dots(index, count)
+                Spacer(Modifier.width(20.dp))
+                Dots(index, count, turn)
             }
         }
     }
 }
 
-/** A dot for each title, the one showing white. */
+/**
+ * A dot for each title. The one showing is drawn long, as Apple TV's paged posters do, and while
+ * the titles turn by themselves it fills from the left over its turn ([turn], read while drawing,
+ * so only this small canvas redraws); once they are browsed by hand it is simply full.
+ */
 @Composable
-private fun Dots(index: Int, count: Int) {
+private fun Dots(index: Int, count: Int, turn: (() -> Float)?) {
     val d = 6.dp
+    val long = 22.dp
     val gap = 7.dp
-    Canvas(Modifier.width(d * count + gap * (count - 1)).height(d)) {
+    Canvas(Modifier.width(d * (count - 1) + long + gap * (count - 1)).height(d)) {
         val r = d.toPx() / 2
+        val corner = CornerRadius(r)
+        var x = 0f
         for (i in 0 until count) {
-            drawCircle(
-                if (i == index) Color.White else Color.White.copy(alpha = 0.4f),
-                radius = r,
-                center = Offset(r + i * (d + gap).toPx(), r),
-            )
+            if (i == index) {
+                val w = long.toPx()
+                drawRoundRect(Color.White.copy(alpha = 0.4f), Offset(x, 0f), Size(w, d.toPx()), corner)
+                val filled = turn?.invoke()?.coerceIn(0f, 1f) ?: 1f
+                if (filled > 0f) drawRoundRect(Color.White, Offset(x, 0f), Size(maxOf(d.toPx(), w * filled), d.toPx()), corner)
+                x += w + gap.toPx()
+            } else {
+                drawCircle(Color.White.copy(alpha = 0.4f), radius = r, center = Offset(x + r, r))
+                x += d.toPx() + gap.toPx()
+            }
         }
     }
 }
 
-/** The poster's text block: full, or smaller where Home leaves less room above the top row. */
-internal fun posterCompact(bottom: Dp): Boolean = bottom - 70.dp < PosterFull
+/**
+ * How large the poster's text block is drawn when it ends at [bottom] (above the top row): its
+ * full size where that leaves room under the status pill, else as much smaller as it needs.
+ */
+internal fun posterFit(bottom: Dp): Float = ((bottom - 70.dp) / PosterFull).coerceIn(0.5f, 1f)

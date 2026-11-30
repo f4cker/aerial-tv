@@ -146,6 +146,24 @@ object TileArtFactory {
     }
 
     /**
+     * A tile an app drew in two layers for Aerial (AppCatalog.layered, the `app.orchard.tv.tile.*`
+     * meta-data): [back] covers the tile, [fore] (the same size, transparent around its mark) goes
+     * over it as the logo layer that moves against the plate when the tile leans, as an adaptive
+     * icon's does. Each is drawn at the tile's own pixels, so a vector is as sharp as it gets.
+     */
+    fun fromLayers(back: Drawable, fore: Drawable): TileArt {
+        val plate = createBitmap(W, H)
+        Canvas(plate).apply {
+            drawColor(GRAPHITE_BOTTOM)
+            drawCover(back, W, H)
+        }
+        val mark = createBitmap(W, H)
+        // Covered exactly as the plate, so the two line up as the app drew them.
+        Canvas(mark).drawCover(fore, W, H, back.intrinsicWidth.takeIf { it > 0 } ?: W, back.intrinsicHeight.takeIf { it > 0 } ?: H)
+        return finish(plate, mark)
+    }
+
+    /**
      * A TV input's tile, in the spirit of an app icon: a white mark over a gradient, the input's
      * name under it and [sub] (the port under a chosen name, or the HDMI-CEC device name) as a
      * second line. The connector's glyph over a color that tells the kind apart (HDMI blue, DP

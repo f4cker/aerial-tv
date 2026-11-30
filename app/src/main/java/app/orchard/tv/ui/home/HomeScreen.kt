@@ -14,6 +14,8 @@ import androidx.compose.animation.core.animateIntOffsetAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.ui.zIndex
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -53,6 +55,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -289,13 +292,16 @@ private const val HOME_SHOT_EVERY_MS = 30_000L
 /** How long the top shelf's poster shows one title before the next, while its app's tile is focused. */
 private const val POSTER_TURN_MS = 8_000L
 
+/** A tile's landing (the app coming back into it) asked for longer ago than this is not shown. */
+private const val LANDING_STALE_MS = 5_000L
+
 @Composable
 fun HomeScreen(
     vm: HomeViewModel,
     onLaunch: (AppEntry, Rect?) -> Unit,
     onOpen: (Intent) -> Unit,
     /** Opens a top shelf card's activity (ShelfLaunch), and nothing else if it cannot. */
-    onOpenShelf: (Intent) -> Unit,
+    onOpenShelf: (Intent, Rect?) -> Unit,
     onAppInfo: (String) -> Unit,
     onUninstall: (String) -> Unit,
     onStartScreensaver: () -> Unit,
@@ -527,6 +533,30 @@ fun HomeScreen(
     // (issue #60), and then it stays where the finger left it until the next key press.
     val scroll = remember { Animatable(0f) }
     var dragged by remember { mutableStateOf(false) }
+
+    // Back from an app opened from a tile (MainActivity.launchOptions): it shrinks from the whole
+    // window back onto that tile, the tvOS way, the reverse of the scale-up it opened with. Once
+    // the window has focus again, so the system's own closing has handed over. Not on a low-end TV.
+    val landing = remember { Animatable(0f) }
+    var landingKey by remember { mutableStateOf<String?>(null) }
+    // The landing already shown, by when it was asked for: once each.
+    val landedAt = remember { longArrayOf(0L) }
+    val windowFocusedNow = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(vm.landing, windowFocusedNow) {
+        // One cut short (the window lost focus again) ends where it is: the tile is back in place.
+        if (landingKey != null) {
+            landing.snapTo(0f)
+            landingKey = null
+        }
+        val (key, at) = vm.landing ?: return@LaunchedEffect
+        if (!windowFocusedNow || landedAt[0] == at) return@LaunchedEffect
+        landedAt[0] = at
+        if (reduced || AerialSettings.lite || SystemClock.uptimeMillis() - at > LANDING_STALE_MS || apps.none { it.key == key }) return@LaunchedEffect
+        landingKey = key
+        landing.snapTo(1f)
+        landing.animateTo(0f, spring(dampingRatio = 1f, stiffness = 320f, visibilityThreshold = 0.002f))
+        landingKey = null
+    }
     val movingNow by rememberUpdatedState(moving)
 
     fun focusApp(index: Int) {
@@ -689,12 +719,22 @@ fun HomeScreen(
         // The poster turns every 8 s while its app's tile is focused and nothing is over Home.
         val posterTurns = posterStyle && shelfSection != null && shelfShown && !onShelf && !pillFocused && gridEnabled &&
             !vm.screensaverVisible && vm.resumed && !inGrid && moving == null && shelfItems.size > 1 && !posterManual
+        // How far into its turn the title is, for the dot that fills as it runs (PosterFront).
+        val turn = remember { Animatable(0f) }
         LaunchedEffect(posterTurns, shelfItem?.key, shelfSection?.key) {
+            turn.snapTo(0f)
             if (!posterTurns) return@LaunchedEffect
-            delay(POSTER_TURN_MS)
+            turn.animateTo(1f, tween(POSTER_TURN_MS.toInt(), easing = LinearEasing))
             val at = shelfItems.indexOfFirst { it.key == shelfItem?.key }
             selectShelf(shelfItems[(at + 1) % shelfItems.size], shelfItems)
         }
+        // tvOS's opening of the shelf: with focus up in the poster the top row slides down off the
+        // screen and the poster has it all; down or Back, the row comes back up.
+        val posterOpen by animateFloatAsState(
+            if (posterStyle && shelfSection != null && onShelf && !pillFocused && gridEnabled) 1f else 0f,
+            if (!shelfFades) snap() else spring(dampingRatio = 1f, stiffness = 260f), label = "poster-open",
+        )
+        val rowAway = with(density) { (screenH - metrics.topRowY + 24.dp).toPx() }
         // How much of the poster shows: in with the shelf, out as the grid comes up or the screensaver starts.
         fun posterAlpha() = shelfIn.value * (1f - (toSaver.value * 2f).coerceIn(0f, 1f)) *
             (1f - (scroll.value / collapsePx * 1.6f).coerceIn(0f, 1f))
@@ -887,7 +927,7 @@ fun HomeScreen(
                 gridGlass = clipGlass,
             )
             }
-            if (posterStyle && drawnShelf != null) Box(Modifier.diagLayer("shelf")) { PosterBackdrop(posterImage, shelfFades) { posterAlpha() } }
+            if (posterStyle && drawnShelf != null) Box(Modifier.diagLayer("shelf")) { PosterBackdrop(posterImage, shelfFades, drift = shelfFades) { posterAlpha() } }
 
             // Before Android 7 there is no picture of Home under Control Center (issue #466), so the
             // GPU draws every tile again under the panel each frame. Lite there once let the clock and
@@ -963,7 +1003,7 @@ fun HomeScreen(
                             item = item,
                             index = index,
                             count = items.size,
-                            compact = posterCompact(bottom),
+                            compact = false,
                             enabled = enabled,
                             requester = posterRequester,
                             up = ::shelfUp,
@@ -980,15 +1020,26 @@ fun HomeScreen(
                                 selectShelf(items[(at + step + items.size) % items.size], items)
                             },
                             fades = shelfFades,
+                            turn = if (posterTurns) ({ turn.value }) else null,
+                            open = { posterOpen },
                             onOpen = onOpenShelf,
                             modifier = Modifier
                                 .diagLayer("shelf")
                                 .align(Alignment.BottomStart)
                                 .padding(start = metrics.margin, bottom = (screenH - bottom).coerceAtLeast(0.dp))
-                                .offset { IntOffset(0, -lift.roundToInt()) }
+                                // Opened, down to where the top row was, as the poster takes the screen.
+                                .offset { IntOffset(0, -lift.roundToInt() + ((screenH - bottom - 56.dp).coerceAtLeast(0.dp).toPx() * posterOpen).roundToInt()) }
                                 .graphicsLayer {
                                     alpha = posterAlpha()
                                     compositingStrategy = CompositingStrategy.ModulateAlpha
+                                    // Laid out at its full tvOS size; above the top row, where there is
+                                    // less room, drawn smaller from its lower left corner, and growing to
+                                    // full as the poster opens over the whole screen.
+                                    val fit = posterFit(bottom)
+                                    val s = fit + (1f - fit) * posterOpen
+                                    scaleX = s
+                                    scaleY = s
+                                    transformOrigin = TransformOrigin(0f, 1f)
                                 },
                         )
                     } else {
@@ -1079,8 +1130,11 @@ fun HomeScreen(
                             },
                             modifier = Modifier
                                 .diagLayer("tiles")
-                                // Lifted on the shelf with the plate; the clock above stays put.
-                                .offset { slot.value - IntOffset(0, lift.roundToInt()) }
+                                // The app this tile opened comes back into it: drawn over its neighbours.
+                                .zIndex(if (app.key == landingKey) 1f else 0f)
+                                // Lifted on the shelf with the plate; the clock above stays put. Down
+                                // off the screen while the Top Shelf poster is opened (posterOpen).
+                                .offset { slot.value - IntOffset(0, lift.roundToInt() - (rowAway * posterOpen).roundToInt()) }
                                 // Into the screensaver, the apps go left to right, sinking a little.
                                 // Opacity lives in the tile's own layers: another layer around it dropped
                                 // the focus zoom and rounded clip on Android 9 (issue #725).
@@ -1099,6 +1153,7 @@ fun HomeScreen(
                             nameOnPlate = plate != null && index < columns * metrics.shelfRows,
                             // Up from the top row goes to the top shelf's card it last left.
                             focusTo = if (index < columns && shelfFocusable) ({ up = shelfContent() }) else null,
+                            landing = if (app.key == landingKey) ({ landing.value }) else ({ 0f }),
                         )
                     }
                 }
