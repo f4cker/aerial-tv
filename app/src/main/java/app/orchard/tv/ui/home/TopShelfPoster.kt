@@ -188,9 +188,6 @@ internal fun PosterBackdrop(image: ImageBitmap?, fades: Boolean, drift: Boolean,
     }
 }
 
-/** How much the poster's text block takes at most, logo to button: under it a smaller one. */
-internal val PosterFull = 330.dp
-
 /**
  * The poster's front, over its picture at the left, as Apple TV's TV app (tvOS 26) lays it out:
  * the tabs, the title's logo large (or its name set large), a line of what it is, a few lines of
@@ -365,8 +362,14 @@ private fun Dots(index: Int, count: Int, turn: (() -> Float)?) {
     }
 }
 
+/** The poster's text block stays this far down from the top: under the status pill and the small clock. */
+internal val PosterTopClear = 76.dp
+
+/** Where the poster's text block ends once opened over the whole screen: where the top row was. */
+internal val PosterOpenBottom = 56.dp
+
 /**
- * How large the poster's text block is drawn when it ends at [bottom] (above the top row): its
- * full size where that leaves room under the status pill, else as much smaller as it needs.
+ * How large the poster's text block, [height] px as laid out, is drawn in [room] px: its full
+ * size where it fits, else as much smaller as it needs, never under half. Full before it is measured.
  */
-internal fun posterFit(bottom: Dp): Float = ((bottom - 70.dp) / PosterFull).coerceIn(0.5f, 1f)
+internal fun posterFit(room: Float, height: Int): Float = if (height <= 0) 1f else (room / height).coerceIn(0.5f, 1f)

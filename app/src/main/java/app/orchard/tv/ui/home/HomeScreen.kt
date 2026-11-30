@@ -88,6 +88,7 @@ import app.orchard.tv.shelf.ShelfPictures
 import app.orchard.tv.shelf.ShelfSection
 import app.orchard.tv.shelf.TopShelf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.onSizeChanged
 import app.orchard.tv.guard.KidsWatch
 import app.orchard.tv.apps.AppEntry
 import app.orchard.tv.ui.control.ControlCenter
@@ -554,7 +555,7 @@ fun HomeScreen(
         if (reduced || AerialSettings.lite || SystemClock.uptimeMillis() - at > LANDING_STALE_MS || apps.none { it.key == key }) return@LaunchedEffect
         landingKey = key
         landing.snapTo(1f)
-        landing.animateTo(0f, spring(dampingRatio = 1f, stiffness = 320f, visibilityThreshold = 0.002f))
+        landing.animateTo(0f, spring(dampingRatio = 1f, stiffness = 140f, visibilityThreshold = 0.002f))
         landingKey = null
     }
     val movingNow by rememberUpdatedState(moving)
@@ -730,7 +731,8 @@ fun HomeScreen(
         }
         // tvOS's opening of the shelf: with focus up in the poster the top row slides down off the
         // screen and the poster has it all; down or Back, the row comes back up.
-        val posterOpen by animateFloatAsState(
+        var posterBlockH by remember { mutableIntStateOf(0) }
+    val posterOpen by animateFloatAsState(
             if (posterStyle && shelfSection != null && onShelf && !pillFocused && gridEnabled) 1f else 0f,
             if (!shelfFades) snap() else spring(dampingRatio = 1f, stiffness = 260f), label = "poster-open",
         )
@@ -1028,15 +1030,18 @@ fun HomeScreen(
                                 .align(Alignment.BottomStart)
                                 .padding(start = metrics.margin, bottom = (screenH - bottom).coerceAtLeast(0.dp))
                                 // Opened, down to where the top row was, as the poster takes the screen.
-                                .offset { IntOffset(0, -lift.roundToInt() + ((screenH - bottom - 56.dp).coerceAtLeast(0.dp).toPx() * posterOpen).roundToInt()) }
+                                .offset { IntOffset(0, -lift.roundToInt() + ((screenH - bottom - PosterOpenBottom).coerceAtLeast(0.dp).toPx() * posterOpen).roundToInt()) }
+                                // Its height as laid out (the scale below does not change it).
+                                .onSizeChanged { posterBlockH = it.height }
                                 .graphicsLayer {
                                     alpha = posterAlpha()
                                     compositingStrategy = CompositingStrategy.ModulateAlpha
                                     // Laid out at its full tvOS size; above the top row, where there is
-                                    // less room, drawn smaller from its lower left corner, and growing to
-                                    // full as the poster opens over the whole screen.
-                                    val fit = posterFit(bottom)
-                                    val s = fit + (1f - fit) * posterOpen
+                                    // less room under the status pill, drawn smaller from its lower left
+                                    // corner, and growing as the poster opens over the whole screen.
+                                    val closed = posterFit((bottom - PosterTopClear).toPx(), posterBlockH)
+                                    val opened = posterFit((screenH - PosterOpenBottom - PosterTopClear).toPx(), posterBlockH)
+                                    val s = closed + (opened - closed) * posterOpen
                                     scaleX = s
                                     scaleY = s
                                     transformOrigin = TransformOrigin(0f, 1f)
