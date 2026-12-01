@@ -56,6 +56,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
@@ -72,6 +73,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.orchard.tv.CcPage
 import app.orchard.tv.ControlCenterFocus
@@ -300,13 +302,20 @@ private const val POSTER_TURN_MS = 8_000L
 /** A tile's landing (the app coming back into it) asked for longer ago than this is not shown. */
 private const val LANDING_STALE_MS = 5_000L
 
+/** The poster's title as a landing's key (MainActivity.openShelf). */
+private fun posterKey(section: ShelfSection, item: ShelfItem) = "poster:${section.key}:${item.key}"
+
+/** The poster's picture shrinking back ([landing] 1 down to 0) fades out over its last third. */
+private fun landingFade(landing: Float) = (landing * 3f).coerceIn(0f, 1f)
+
 @Composable
 fun HomeScreen(
     vm: HomeViewModel,
     onLaunch: (AppEntry, Rect?) -> Unit,
     onOpen: (Intent) -> Unit,
     /** Opens a top shelf card's activity (ShelfLaunch), and nothing else if it cannot. */
-    onOpenShelf: (Intent, Rect?) -> Unit,
+    /** With the card's or poster's rectangle and its key (HomeScreen's landing on the way back). */
+    onOpenShelf: (Intent, Rect?, String) -> Unit,
     onAppInfo: (String) -> Unit,
     onUninstall: (String) -> Unit,
     onStartScreensaver: () -> Unit,
@@ -442,7 +451,10 @@ fun HomeScreen(
     val trailers = remember { PosterTrailerState() }
     val trailerStops = rememberStops { trailers.stop() }
     LaunchedEffect(vm.screensaverVisible) { if (vm.screensaverVisible) trailers.stop() }
-    val openShelf: (Intent, Rect?) -> Unit = { intent, rect -> trailers.stop(); onOpenShelf(intent, rect) }
+    val openShelf: (Intent, Rect?, String) -> Unit = { intent, rect, key -> trailers.stop(); onOpenShelf(intent, rect, key) }
+    // The poster's title last opened, by its landing key, and the block it opened from (the
+    // window's pixels): the picture shrinks back onto it on the way back.
+    var posterLaunch by remember { mutableStateOf<Pair<String, Rect>?>(null) }
     LaunchedEffect(shelfSection?.source?.pkg) { posterManual = false }
 
     // The aerial wallpaper's film, and how far it shows through.
@@ -551,6 +563,7 @@ fun HomeScreen(
     // the window has focus again, so the system's own closing has handed over. Not on a low-end TV.
     val landing = remember { Animatable(0f) }
     var landingKey by remember { mutableStateOf<String?>(null) }
+    val posterLanding = landingKey?.startsWith("poster:") == true
     // The landing already shown, by when it was asked for: once each.
     val landedAt = remember { longArrayOf(0L) }
     val windowFocusedNow = LocalWindowInfo.current.isWindowFocused
@@ -563,7 +576,17 @@ fun HomeScreen(
         val (key, at) = vm.landing ?: return@LaunchedEffect
         if (!windowFocusedNow || landedAt[0] == at) return@LaunchedEffect
         landedAt[0] = at
-        if (reduced || AerialSettings.lite || SystemClock.uptimeMillis() - at > LANDING_STALE_MS || apps.none { it.key == key }) return@LaunchedEffect
+        // Or a Top Shelf card still in the row, or the poster's title still showing with its
+        // picture (MainActivity.openShelf); focus goes back there either way.
+        val section = shelfSection
+        val card = if (!posterStyle && section != null) shelfItems.firstOrNull { cardKey(section, it) == key } else null
+        val onPoster = posterStyle && section != null && key.startsWith("poster:${section.key}:")
+        card?.let { runCatching { shelfRequester(it.key).requestFocus() } }
+        if (onPoster) runCatching { posterRequester.requestFocus() }
+        val poster = onPoster && posterImage != null && posterLaunch?.first == key &&
+            drawnPoster?.first?.let { posterKey(section!!, it) } == key
+        if (reduced || AerialSettings.lite || SystemClock.uptimeMillis() - at > LANDING_STALE_MS ||
+            (apps.none { it.key == key } && card == null && !poster)) return@LaunchedEffect
         landingKey = key
         landing.snapTo(1f)
         landing.animateTo(0f, spring(dampingRatio = 1f, stiffness = 140f, visibilityThreshold = 0.002f))
@@ -980,11 +1003,16 @@ fun HomeScreen(
                 gridGlass = clipGlass,
             )
             }
+            // Under the poster's picture shrinking back (below) the wallpaper is not drawn either
+            // and the picture fades in only at the end: plain black meanwhile, a fill and no
+            // picture, else what the window last showed stays there (smears on the emulator).
+            if (posterLanding) Canvas(Modifier.fillMaxSize()) { drawRect(Color.Black) }
             if (posterStyle && drawnShelf != null) Box(Modifier.diagLayer("shelf")) { PosterBackdrop(
                 posterImage, shelfFades,
                 // Not under a trailer: nothing of the picture shows.
                 drift = shelfFades && posterOpened && trailers.phase != TrailerPhase.Playing,
-                alpha = { posterAlpha() },
+                // Not while its picture shrinks back over it (below): one full-screen draw a frame.
+                alpha = { posterAlpha() * (if (posterLanding) 1f - landingFade(landing.value) else 1f) },
                 trailer = { trailers.cover },
                 shade = trailerShade,
             ) }
@@ -1081,7 +1109,11 @@ fun HomeScreen(
                             },
                             fades = shelfFades,
                             open = { posterOpen },
-                            onOpen = openShelf,
+                            onOpen = { intent, rect ->
+                                val k = posterKey(section, item)
+                                posterLaunch = rect?.let { k to it }
+                                openShelf(intent, rect, k)
+                            },
                             modifier = Modifier
                                 .diagLayer("shelf")
                                 .align(Alignment.BottomStart)
@@ -1126,6 +1158,8 @@ fun HomeScreen(
                             },
                             focusedIndex = items.indexOfFirst { it.key == shelfKey }.coerceAtLeast(0),
                             onOpen = openShelf,
+                            landingKey = landingKey,
+                            landing = { landing.value },
                             modifier = Modifier.diagLayer("shelf").offset { IntOffset(0, -lift.roundToInt()) },
                         )
                     }
@@ -1220,6 +1254,26 @@ fun HomeScreen(
                     }
                 }
             }
+        }
+
+        // Back from the poster's title: its picture, the whole window, shrinks onto the block it
+        // was opened from (the landing's spring), fading over the last third. The poster's own
+        // picture under it is not drawn meanwhile (PosterBackdrop above).
+        val landImage = posterImage
+        val landRect = posterLaunch?.takeIf { posterLanding && it.first == landingKey }?.second
+        if (landImage != null && landRect != null) Canvas(
+            Modifier.fillMaxSize().graphicsLayer {
+                val l = landing.value
+                val p = 1f - l
+                transformOrigin = TransformOrigin(0f, 0f)
+                scaleX = 1f + (landRect.width / size.width - 1f) * p
+                scaleY = 1f + (landRect.height / size.height - 1f) * p
+                translationX = landRect.left * p
+                translationY = landRect.top * p
+                alpha = landingFade(l)
+            },
+        ) {
+            drawImage(landImage, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()), filterQuality = FilterQuality.Low)
         }
 
         homeShot?.let { shot -> Canvas(Modifier.fillMaxSize()) { drawImage(shot) } }

@@ -812,7 +812,7 @@ class MainActivity : ComponentActivity() {
         }
     private var openedAppAt = Long.MIN_VALUE / 2
 
-    /** The tile an app was last opened from with the scale-up (launchOptions), until Aerial is back. */
+    /** The tile (or Top Shelf card or poster) an app was last opened from with the scale-up (launchOptions), until Aerial is back. */
     private var launchedTile: String? = null
 
     private fun restartIdleTimer() {
@@ -1277,11 +1277,18 @@ class MainActivity : ComponentActivity() {
      * Not through [open]: none of its fallbacks (inputs, vendor pages) applies to another app's
      * card, so a card that cannot open opens nothing else, and says so.
      */
-    private fun openShelf(intent: Intent, bounds: Rect?) {
+    private fun openShelf(intent: Intent, bounds: Rect?, key: String) {
         if (Restricted.active) return
+        // An app opened, as from a tile: Home from it keeps focus where it was, and the guard
+        // knows the app was opened on purpose.
+        openedAppSinceHome = true
         try {
-            startActivity(intent, launchOptions(bounds))
+            val options = launchOptions(bounds)
+            // Back from it, the card or poster it came from takes the app back in (HomeScreen's landing).
+            launchedTile = key.takeIf { options != null }
+            startActivity(intent, options)
         } catch (e: Exception) {
+            launchedTile = null
             DiagLog.i("top shelf: ${intent.component?.flattenToShortString()} did not open: ${e.javaClass.simpleName}")
             Toast.makeText(this, R.string.unavailable, Toast.LENGTH_SHORT).show()
         }
