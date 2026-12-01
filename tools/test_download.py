@@ -11,7 +11,7 @@ SCRIPT = pathlib.Path(__file__).with_name('install.sh').resolve()
 
 
 class DownloadTest(unittest.TestCase):
-    def run_download(self, first='valid', second='valid', flavor='standard', no_unzip=False, local_apk=False):
+    def run_download(self, first='valid', second='valid', flavor='standard', no_unzip=False, local_apk=False, upstream=True):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
             bindir = root / 'bin'
@@ -79,6 +79,8 @@ esac
                        FIRST=first, SECOND=second, FIXTURES=str(root),
                        CALL_LOG=str(root/'adb.log'), CURL_LOG=str(root/'curl.log'),
                        INSTALLED=str(root/'installed'))
+            # The original's sources (the site, then its GitHub); without it the fork's GitHub only.
+            env['AERIAL_UPSTREAM'] = '1' if upstream else '0'
             if local_apk:
                 env['APK_FILE'] = str(root/'valid')
             result = subprocess.run(['bash', str(SCRIPT), flavor], env=env,
@@ -137,6 +139,26 @@ esac
                     self.assertNotIn('push ', got['calls'])
                     self.assertEqual(got['output'], b'previous file: do not remove on failure')
                     self.assertEqual(got['leftovers'], [])
+
+    def test_fork_downloads_its_own_release_and_the_original_lite(self):
+        for flavor in ('standard', 'guard'):
+            with self.subTest(flavor=flavor):
+                got = self.run_download(flavor=flavor, upstream=False)
+                self.assertEqual(len(got['downloads']), 1)
+                self.assertIn('https://github.com/f4cker/aerial-tv/releases/latest/download/aerial-' + flavor + '.apk',
+                              got['downloads'][0])
+                self.assertEqual(got['installed'], got['valid'])
+            with self.subTest(flavor=flavor, kind='bad'):
+                got = self.run_download(second='html', flavor=flavor, upstream=False)
+                self.assertNotEqual(got['result'].returncode, 0)
+                self.assertEqual(len(got['downloads']), 1)
+                self.assertIsNone(got['installed'])
+        # No Lite in the fork's releases: the original's, which is another package.
+        got = self.run_download('network', flavor='lite', upstream=False)
+        self.assertEqual(len(got['downloads']), 2)
+        self.assertIn('https://aerial.qust.me/', got['downloads'][0])
+        self.assertIn('https://github.com/pengchujin/aerial-tv/', got['downloads'][1])
+        self.assertEqual(got['installed'], got['valid'])
 
 
 if __name__ == '__main__':

@@ -11,11 +11,11 @@ Made for Xiaomi, TCL, Skyworth, Sony and other TVs sold in China, and runs on bo
 
 [中文](README.md) · **English**
 
-<a href="https://aerial.qust.me/en/"><img alt="Website" src="https://img.shields.io/badge/Website-1f6feb?style=for-the-badge&logo=safari&logoColor=white"></a>
-<a href="https://github.com/pengchujin/aerial-tv/releases/latest"><img alt="Download APK" src="https://img.shields.io/badge/Download%20APK-34a853?style=for-the-badge&logo=android&logoColor=white"></a>
+<a href="https://github.com/pengchujin/aerial-tv"><img alt="Original project" src="https://img.shields.io/badge/Original%20project-1f6feb?style=for-the-badge&logo=github&logoColor=white"></a>
+<a href="https://github.com/f4cker/aerial-tv/releases/latest"><img alt="Download APK" src="https://img.shields.io/badge/Download%20APK-34a853?style=for-the-badge&logo=android&logoColor=white"></a>
 <a href="#install"><img alt="Install" src="https://img.shields.io/badge/Install-d97757?style=for-the-badge&logo=gnubash&logoColor=white"></a>
 
-<a href="https://github.com/pengchujin/aerial-tv/releases/latest"><img alt="Version" src="https://img.shields.io/github/v/release/pengchujin/aerial-tv?style=flat-square&label=version&color=2997ff"></a>
+<a href="https://github.com/f4cker/aerial-tv/releases/latest"><img alt="Version" src="https://img.shields.io/github/v/release/f4cker/aerial-tv?style=flat-square&label=version&color=2997ff"></a>
 <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-555555?style=flat-square"></a>
 <img alt="Android TV 5.0+" src="https://img.shields.io/badge/Android%20TV-5.0%2B-3ddc84?style=flat-square&logo=android&logoColor=white">
 <a href="#lite"><img alt="Lite 4.0–4.4 beta" src="https://img.shields.io/badge/Lite-4.0%E2%80%934.4%20beta-f5a623?style=flat-square&logo=android&logoColor=white"></a>
@@ -27,6 +27,13 @@ Made for Xiaomi, TCL, Skyworth, Sony and other TVs sold in China, and runs on bo
 | <img src="site/img/stock-xiaomi.jpg" alt="The stock home screen, covered in show recommendations and membership badges"> | <img src="site/img/home.jpg" alt="Aerial's home screen"> |
 
 </div>
+
+> **This is a fork (f4cker/aerial-tv) of [pengchujin/aerial-tv](https://github.com/pengchujin/aerial-tv).** The original is by pengchujin, with thanks; the license is still MIT.
+>
+> - The APKs are signed with Flick's release certificate, and in-app updates come from [f4cker/aerial-tv's Releases](https://github.com/f4cker/aerial-tv/releases/latest), never from the original.
+> - The package name is the original's (`app.orchard.tv`) but the signature differs: **on a TV with the original installed, uninstall it first** (`adb uninstall app.orchard.tv`, which clears Aerial's settings), or the install fails with a signature conflict.
+> - The one-command scripts, the agent install guide and the downloads on aerial.qust.me marked "original only" below install the original; for this fork use the Release APKs and the by-hand steps.
+> - This fork does not publish Aerial Lite (Android 4.0–4.4); the Lite links below are the original's Lite (another package name, which can sit beside this fork).
 
 ## Features
 
@@ -87,7 +94,9 @@ A more detailed guide by brand, including TVs that cannot open ADB, is in [docs/
 
 ### 2. Install
 
-**With an agent (recommended)**: paste this into an agent that can run commands on your computer (Claude Code, Codex, WorkBuddy, Trae, Cursor, Doubao for desktop…):
+> **Original only**: this guide and the one command below download and install the original APK (from aerial.qust.me's guide), signed differently from this fork. For this fork, use the by-hand steps below.
+
+**With an agent (original)**: paste this into an agent that can run commands on your computer (Claude Code, Codex, WorkBuddy, Trae, Cursor, Doubao for desktop…):
 
 ```text
 Please install Aerial, an open-source home screen for Android TV, on my TV, and make it the home screen the TV starts into.
@@ -110,23 +119,17 @@ Phone apps and web chats, including Doubao on a phone, only tell you the steps; 
 
 | Download | For |
 |---|---|
-| [aerial-standard.apk](https://aerial.qust.me/download/aerial-standard.apk) | Android 5.0 and later; try this first |
-| [aerial-guard.apk](https://aerial.qust.me/download/aerial-guard.apk) | when standard is refused because the TV won't install home-screen apps |
-| [aerial-lite.apk](https://aerial.qust.me/download/aerial-lite.apk) | Android 4.0-4.4 (see [Aerial Lite](#lite) below) |
+| [aerial-standard.apk](https://github.com/f4cker/aerial-tv/releases/latest/download/aerial-standard.apk) | Android 5.0 and later; try this first |
+| [aerial-guard.apk](https://github.com/f4cker/aerial-tv/releases/latest/download/aerial-guard.apk) | when standard is refused because the TV won't install home-screen apps |
+| [aerial-lite.apk](https://aerial.qust.me/download/aerial-lite.apk) (original) | Android 4.0-4.4 (see [Aerial Lite](#lite) below) |
 
 Then press Home: if Android asks which app to use, choose Aerial, then Always, and you're done (stock Android TV usually works this way). If Home goes straight back to the old launcher without asking (most Chinese-brand TVs), open Aerial from the app list; it shows "Make Aerial Your Home Screen", whose entries open the TV's settings for the home guard (Accessibility) and notification access. If the TV's settings don't have them, Aerial works only as an ordinary app; to take over Home, run the command below or hand it to an agent once (it installs over, settings stay).
 
 **Without a computer**: users have installed Aerial with the phone apps Beetle ADB (甲壳虫 ADB 助手) and Super Xiaoai (超级小爱); we haven't tested each one. The steps are the same as the Windows ones above; once it's installed, run the check from a computer if you can (see [Check](site/en/agent.md#check-required)).
 
-**One command (macOS / Linux)**:
+**One command (original only)**: the original's `curl -fsSL https://aerial.qust.me/install.sh | KEEP_ADB=1 TV=192.168.1.20 bash` installs the original APK; don't use it for this fork.
 
-```bash
-curl -fsSL https://aerial.qust.me/install.sh | KEEP_ADB=1 TV=192.168.1.20 bash
-```
-
-On a TV that only offers Wireless debugging (step 1), `export ADB_PAIR=<pairing-screen IP:port> ADB_CODE=<6-digit code> ADB_CONNECT=<main-screen IP:port>` before running that command; one with no pairing-code entry (TCL Q10M, Q10L, Crane 6 Ultra and similar) first follows the [by-brand guide](docs/devices/adb-by-brand.md), authorizing once over a USB cable and running `adb tcpip 5555`, then runs the command as usual.
-
-**By hand**: download [aerial-standard.apk](https://aerial.qust.me/download/aerial-standard.apk). On a TV that only offers Wireless debugging (step 1), do one of these first, then run the commands:
+**By hand (this fork)**: download [aerial-standard.apk](https://github.com/f4cker/aerial-tv/releases/latest/download/aerial-standard.apk) (if it is refused, [aerial-guard.apk](https://github.com/f4cker/aerial-tv/releases/latest/download/aerial-guard.apk), with its name in the commands). On a TV with the original installed, run `adb uninstall app.orchard.tv` first. On a TV that only offers Wireless debugging (step 1), do one of these first, then run the commands:
 
 - **With a pairing-code entry** (Sony BRAVIA on Android 14 and similar): pair as in step 1 and run `adb tcpip 5555` once connected, so the first line of the commands is 5555; without that, use the IP:port from the main Wireless debugging screen on the first line; the rest is the same.
 - **Without a pairing-code entry** (TCL Q10M, Q10L, Crane 6 Ultra and similar): follow the [by-brand guide](docs/devices/adb-by-brand.md) to connect the TV to a computer with a USB cable, then run `adb tcpip 5555` once authorized; until then, the first line's `adb connect <TV-IP>:5555` does not work.
@@ -145,7 +148,7 @@ The last line makes Aerial smoother on the TV: run it about 5 seconds after Aeri
 
 On Windows, use an agent, or follow the Windows steps in the [install guide](site/en/agent.md).
 
-**Updating**: from 1.32, Control Center shows New Version when there is one; choose Download and Install there and confirm in the TV's own installer (checked on Xiaomi and TCL). Aerial comes back afterwards with every setting kept. On TVs that do not let apps install apps, updating means running the install command again: the update page has a QR code that opens this TV's command on a phone, ready to copy or to hand to an agent. 1.31 and earlier have no such button, so this once, run the install command again.
+**Updating**: this fork's new versions come from [f4cker/aerial-tv's Releases](https://github.com/f4cker/aerial-tv/releases/latest) (through the GitHub API when the page can't be read). From 1.32, Control Center shows New Version when there is one; choose Download and Install there and confirm in the TV's own installer (checked on Xiaomi and TCL). Aerial comes back afterwards with every setting kept. On TVs that do not let apps install apps, updating means installing by hand again as above (it installs over; settings stay). 1.31 and earlier have no such button, so this once, run the install command again.
 
 <a id="lite"></a>
 
@@ -180,6 +183,8 @@ adb shell am start -n app.orchard.tv.lite/.HomeActivity
 
 ### Undo
 
+Undoing downloads no APK, so the original's script works for this fork too:
+
 ```bash
 curl -fsSL https://aerial.qust.me/install.sh | TV=192.168.1.20 bash -s restore
 ```
@@ -200,7 +205,8 @@ Run the commands yourself on my computer, and at the end paste the raw output of
 - **Installed only the APK from a USB stick**: from 1.32 Aerial has an icon in the TV's app list and, when opened, shows how to make it the Home screen. With the APK alone, Home, power-on and wake still go to the old launcher; run the command above or hand it to an agent once more (it installs over, settings stay).
 - **TCL shows a 多屏互动 prompt**: press Right, then OK, to choose 同意 (Agree).
 - **Skyworth: `adb install` fails with `INSTALL_FAILED_USER_RESTRICTED`**: run `adb shell settings put global verifier_verify_adb_installs 0`, then install again (from a user's report; see the [agent guide](site/en/agent.md#common-cases)).
-- **The firmware won't install home-screen apps**: add `-s guard` to the end of the command, or use [aerial-guard.apk](https://aerial.qust.me/download/aerial-guard.apk).
+- **The firmware won't install home-screen apps**: install [aerial-guard.apk](https://github.com/f4cker/aerial-tv/releases/latest/download/aerial-guard.apk) by hand.
+- **The install fails with a signature conflict (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`)**: the TV has the original; `adb uninstall app.orchard.tv`, then install again.
 - **What `KEEP_ADB=1` does**: Xiaomi turns ADB off after standby; with it, Aerial turns it back on so you can update later.
 - **Do my apps, subscriptions, Xiaoai, account and cable TV stay?** Yes. Aerial only replaces the home screen. The old home screen is in the app list (Xiaomi Video and PatchWall open from the 桌面 tile), and Xiaoai, the Xiaomi account and cable TV work as before. A boot ad comes from the firmware and stays.
 
@@ -339,9 +345,9 @@ Ask me before a standby test or restarting the TV; do not uninstall or disable a
 Show me the finished report, and post it to GitHub only once I agree.
 ```
 
-**2. Send it from your phone**: Control Center → Personalize, scan the QR code, and at the bottom of the phone page choose Report a Problem → Show Diagnostics → Report on GitHub. The model and the version fill the [device support form](https://github.com/pengchujin/aerial-tv/issues/new?template=device.yml), and the diagnostics are copied for you to paste.
+**2. Send it from your phone**: Control Center → Personalize, scan the QR code, and at the bottom of the phone page choose Report a Problem → Show Diagnostics → Report on GitHub. The model and the version fill this fork's [device support form](https://github.com/f4cker/aerial-tv/issues/new?template=device.yml), and the diagnostics are copied for you to paste.
 
-On a computer you can also run `curl -fsSL https://aerial.qust.me/tools/report.sh | TV=<tv-ip> bash` (reads only) and `curl -fsSL https://aerial.qust.me/tools/selftest.sh | TV=<tv-ip> bash` (presses Home, opens the settings, checks that Aerial comes back) and paste both into the form. The diagnostics hold no accounts, addresses, Wi-Fi names or app lists. If your TV just works, tell others with the [works-on-my-TV form](https://github.com/pengchujin/aerial-tv/issues/new?template=works.yml).
+On a computer you can also run `curl -fsSL https://aerial.qust.me/tools/report.sh | TV=<tv-ip> bash` (reads only) and `curl -fsSL https://aerial.qust.me/tools/selftest.sh | TV=<tv-ip> bash` (presses Home, opens the settings, checks that Aerial comes back) and paste both into the form. The diagnostics hold no accounts, addresses, Wi-Fi names or app lists. If your TV just works, tell others with the [works-on-my-TV form](https://github.com/f4cker/aerial-tv/issues/new?template=works.yml).
 
 ## Development
 

@@ -2,6 +2,28 @@
 
 写给接手 Aerial 的人或 AI。先读这份，再读 [ARCHITECTURE.md](ARCHITECTURE.md) 和 [devices/](devices/)。
 
+## Fork 现状（f4cker/aerial-tv）
+
+这个仓库是 [pengchujin/aerial-tv](https://github.com/pengchujin/aerial-tv) 的 fork，下面的「现状」各节到 2026-11-27 为止都是上游的记录（issue 编号指上游仓库）。fork 和上游的差异：
+
+- **签名**：发布的 APK 用 Flick 的发布证书签名（证书和签名脚本在维护者本机，不进仓库）。包名仍是 `app.orchard.tv`，和上游签名不同，装过上游版的电视要先卸载（会清掉设置）。`local/signing.properties` 不在时 release 构建用 debug 证书签，所以构建后一定要再用 Flick 证书签一次。
+- **更新源**：只认 fork 的 GitHub Release（`update/ReleaseSource.kt`：`releases/latest/download/` 下的 `version.txt`、`notes.json`、`aerial-<flavor>.apk`；`version.txt` 读不到时用 GitHub API `repos/f4cker/aerial-tv/releases/latest` 的 tag 兜底）。不问上游官网和上游 Release；控制中心的升级二维码打开 fork 的 Release 页。图标库（`IconLibrary`）仍用上游官网的 `aerial.qust.me/icons/`。
+- **版本号**：`2.21-flick.N`（上游版本号 + fork 序号），比较时先比上游部分再比 N（2.21-flick.2 在 2.21-flick.1 之后，2.22 在两者之后，`AerialVersion`）；`versionCode` 每次发版加 1（2.21-flick.1 是 171）。
+- **Top Shelf**：别的 App 用 ContentProvider（action `app.orchard.tv.action.TOP_SHELF`）向首页第一排上方提供内容，全屏海报 / 卡片行两种样式，接口和安全约束见 ARCHITECTURE「顶部展示」。Flick 是第一个提供方。
+- **分层磁贴约定**：App 在 manifest 里声明 `app.orchard.tv.tile.background` / `app.orchard.tv.tile.foreground` 两条 meta-data，给 Aerial tvOS 式的两层磁贴（ARCHITECTURE「磁贴图」）。
+- **tvOS 打磨**：从磁贴、Top Shelf 卡片或海报打开 App 时从那块矩形放大展开，回来时缩回原位（ARCHITECTURE「打开 App 与回来」）；Top Shelf 海报按上展开、剧照缓慢推移。
+- **绿联云磁贴**：绿联 NAS 的 App 用 Aerial 自己的 NAS 图形、绿联绿底（磁贴图）。
+- **预告片与第三方地址例外**：Top Shelf 海报可以播放提供方在 `trailer` 查询里交来的媒体地址（只 https 或提供方本机中转），是 AGENTS.md「不要做」里唯一的第三方地址例外（户主 2026-11-30 同意），细节见 ARCHITECTURE「预告片」。
+- **上游残留**：README 顶部说明 fork、下载指向 fork 的 Release；`tools/install.sh` 默认从 fork 的 Release 下载 standard / guard（`AERIAL_UPSTREAM=1` 恢复上游来源；Lite fork 不发布，仍下载上游的 Lite），`tools/get.sh` 从 fork 取脚本；`tools/deploy-site.sh` 部署的是上游官网，fork 不用；手机配置页的反馈链接指向 fork 的 issue。
+
+**发版流程**（不使用 GitHub Actions，全部在本机）：
+
+1. 改 `app/build.gradle.kts` 的 `versionName`（`2.21-flick.N`）和 `versionCode`（加 1），本地跑 `./gradlew :app:testStandardDebugUnitTest :app:assembleStandardRelease :app:assembleGuardRelease`。
+2. 用 Flick 发布证书给两个 APK 重新签名（zipalign + apksigner），核对证书 SHA-256，命名为 `aerial-standard.apk`、`aerial-guard.apk`。
+3. 在模拟器或电视上装签好的包验证（`adb install -r`，不卸载、不清数据）。
+4. `gh release create v2.21-flick.N --repo f4cker/aerial-tv`（写好说明）上传两个 APK 和 `version.txt`（只有版本号，如 `2.21-flick.7`）。
+5. Release 建好后生成 `notes.json`（`gh api 'repos/f4cker/aerial-tv/releases?per_page=12' | python3 tools/release-notes.py`，这样含新版本的说明）和 `SHA256SUMS`（`shasum -a 256 aerial-standard.apk aerial-guard.apk version.txt notes.json`），`gh release upload` 补上，确认它是 latest。电视的升级页读的就是这五个附件。
+
 ## 现状（2026-11-27）
 
 - **2.21（versionCode 170），Lite 1.43（45），2026-11-27 发布**（[v2.21](https://github.com/pengchujin/aerial-tv/releases/tag/v2.21)）：下面巡检的 #1783 #1788 #1787 #1789 #1712 #1781 和解锁前绑定的守护崩溃；Lite 同步了 #1712。三个包签名 e089…6685，standard 单测 291 个、Lite lint 0 错误。两台装正式包回归：小米 MFTR0（install-multiple + 31.dm，speed-profile / install-dm）selftest 守护、主页键从设置 0.3 s、8 个信号源；TCL（`install.sh guard`，adb 安装 `INSTALL_FAILED_VERIFICATION_FAILURE` 后自动走多屏互动，截图确认焦点在「同意」后确定，compile speed）selftest 守护、主页键从浏览器 0.2 s、7 个信号源，两个 walleve 服务、AerialDream 屏保、开机进入和 `APP_AUTO_START` 不变。官网已部署：两个域名 `/download/version.txt`=v2.21，notes.json 第一条 2.21，三个 APK 字节数和 Release 一致（standard 3247531、guard 3247342、lite 1013452），`/diag/aerial-710.apk` 还在。#1783 #1788 #1787 #1789 #1712 #1781 贴了发布链接（`local/triage/release-2.21-posts.py`），issue 留着等确认。下次发版 versionCode ≥ 171，Lite ≥ 46。
