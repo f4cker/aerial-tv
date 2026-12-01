@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# NOT FOR THIS FORK (f4cker/aerial-tv): this deploys the original's website, aerial.qust.me, with
+# the original's (pengchujin/aerial-tv) APKs and scripts, to the original's Cloudflare account.
+# The fork has no site: it releases on GitHub only (docs/HANDOFF.md, "Fork 现状"). Kept as it was.
+#
 # Deploy the website (site/) to Cloudflare, with copies of the latest release's APKs and of the
 # install scripts, so people in China download them from aerial.qust.me rather than GitHub.
 #

@@ -8,8 +8,12 @@
 #   TV=<tv-ip> tools/install.sh lite          # Aerial Lite; chosen by itself on Android 4.0-4.4,
 #                                             # refused on 5.0+ (FORCE_LITE=1 to try it there)
 #
-# The APK comes from the latest release (aerial.qust.me's copy, else GitHub): needs adb, curl
-# and unzip to check the download (and python3 on TCL TVs).
+# The APK comes from the latest release of this fork (f4cker/aerial-tv on GitHub, signed with
+# Flick's release certificate): needs adb, curl and unzip to check the download (and python3 on
+# TCL TVs). The fork publishes no Lite, so `lite` still gets the original's (aerial.qust.me's copy,
+# else pengchujin/aerial-tv on GitHub), another package that sits beside the fork.
+#   AERIAL_UPSTREAM=1  the original's APKs for every flavor, as upstream's script does (they are
+#                  signed differently: a TV with this fork installed must uninstall it first)
 #   BUILD=1        build it from this checkout instead (JDK 17 + Android SDK)
 #   APK_FILE=<apk> install this file instead
 #   STAY_CONNECTED=1  stay connected to the TV afterwards (otherwise adb lets go of it at the end)
@@ -32,7 +36,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 : "${TV:?set TV to the TV IP address, e.g. TV=<tv-ip> $0}"
-REPO=pengchujin/aerial-tv
+REPO=f4cker/aerial-tv
+UPSTREAM_REPO=pengchujin/aerial-tv
 command -v adb >/dev/null || { echo "adb not found. macOS: brew install android-platform-tools; Linux: install android-tools / adb." >&2; exit 1; }
 FLAVOR="${1:-standard}"
 case "$FLAVOR" in standard|guard|repair|lite) ;; *) echo "flavor must be standard, guard or lite (or repair)" >&2; exit 1 ;; esac
@@ -171,8 +176,12 @@ download_apk() (
   command -v unzip >/dev/null || { echo "unzip is required to check downloaded APKs. Install unzip and run again." >&2; return 1; }
   partial=$(mktemp "${TMPDIR:-/tmp}/aerial-$flavor.XXXXXX") || return 1
   trap 'rm -f "$partial"' EXIT
-  for url in "https://aerial.qust.me/download/aerial-$flavor.apk" \
-             "https://github.com/$REPO/releases/latest/download/aerial-$flavor.apk"; do
+  local urls=("https://github.com/$REPO/releases/latest/download/aerial-$flavor.apk")
+  if [ "${AERIAL_UPSTREAM:-0}" = 1 ] || [ "$flavor" = lite ]; then
+    urls=("https://aerial.qust.me/download/aerial-$flavor.apk"
+          "https://github.com/$UPSTREAM_REPO/releases/latest/download/aerial-$flavor.apk")
+  fi
+  for url in "${urls[@]}"; do
     echo "Downloading $url" >&2
     if curl -fL --progress-bar --connect-timeout 10 -o "$partial" "$url"; then
       if unzip -tq "$partial" </dev/null >/dev/null 2>&1; then

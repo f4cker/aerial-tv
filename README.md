@@ -11,11 +11,11 @@
 
 **中文** · [English](README.en.md)
 
-<a href="https://aerial.qust.me"><img alt="官网" src="https://img.shields.io/badge/%E5%AE%98%E7%BD%91-1f6feb?style=for-the-badge&logo=safari&logoColor=white"></a>
-<a href="https://github.com/pengchujin/aerial-tv/releases/latest"><img alt="下载 APK" src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD%20APK-34a853?style=for-the-badge&logo=android&logoColor=white"></a>
+<a href="https://github.com/pengchujin/aerial-tv"><img alt="原版项目" src="https://img.shields.io/badge/%E5%8E%9F%E7%89%88%E9%A1%B9%E7%9B%AE-1f6feb?style=for-the-badge&logo=github&logoColor=white"></a>
+<a href="https://github.com/f4cker/aerial-tv/releases/latest"><img alt="下载 APK" src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD%20APK-34a853?style=for-the-badge&logo=android&logoColor=white"></a>
 <a href="#安装"><img alt="安装" src="https://img.shields.io/badge/%E5%AE%89%E8%A3%85-d97757?style=for-the-badge&logo=gnubash&logoColor=white"></a>
 
-<a href="https://github.com/pengchujin/aerial-tv/releases/latest"><img alt="版本" src="https://img.shields.io/github/v/release/pengchujin/aerial-tv?style=flat-square&label=%E7%89%88%E6%9C%AC&color=2997ff"></a>
+<a href="https://github.com/f4cker/aerial-tv/releases/latest"><img alt="版本" src="https://img.shields.io/github/v/release/f4cker/aerial-tv?style=flat-square&label=%E7%89%88%E6%9C%AC&color=2997ff"></a>
 <a href="LICENSE"><img alt="许可证 MIT" src="https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-MIT-555555?style=flat-square"></a>
 <img alt="Android TV 5.0+" src="https://img.shields.io/badge/Android%20TV-5.0%2B-3ddc84?style=flat-square&logo=android&logoColor=white">
 <a href="#lite"><img alt="Lite 4.0–4.4 测试版" src="https://img.shields.io/badge/Lite-4.0%E2%80%934.4%20%E6%B5%8B%E8%AF%95%E7%89%88-f5a623?style=flat-square&logo=android&logoColor=white"></a>
@@ -27,6 +27,13 @@
 | <img src="site/img/stock-xiaomi.jpg" alt="电视自带的桌面：满屏剧集推荐、会员和限免角标"> | <img src="site/img/home.jpg" alt="Aerial 首页"> |
 
 </div>
+
+> **这是 [pengchujin/aerial-tv](https://github.com/pengchujin/aerial-tv) 的 fork（f4cker/aerial-tv）。** 原作者是 pengchujin，感谢原项目；许可证仍是 MIT。
+>
+> - APK 用 Flick 的发布证书签名，应用内升级从 [f4cker/aerial-tv 的 Release](https://github.com/f4cker/aerial-tv/releases/latest) 下载，不会升级到原版。
+> - 包名和原版相同（`app.orchard.tv`），但签名不同：**装过原版的电视要先卸载原版**（`adb uninstall app.orchard.tv`，会清掉 Aerial 的设置），再装这个版本，否则安装会报签名冲突。
+> - 下面写着「仅适用于原版」的一键脚本、Agent 安装说明和 aerial.qust.me 上的下载装的都是原版；装这个 fork 请用 Release 里的 APK 和下面的手动步骤。
+> - Aerial Lite（Android 4.0–4.4）这个 fork 不发布，下面 Lite 的链接仍是原版的 Lite（包名不同，可以和这个 fork 共存）。
 
 ## 功能
 
@@ -85,7 +92,9 @@ adb connect 192.168.1.20:39201   # 无线调试主页面上的另一组 IP:端�
 
 ### 2. 安装
 
-**让 Agent 装（推荐）**：把下面这段发给能在电脑上运行命令的 Agent（WorkBuddy、豆包电脑版、千问电脑版、Trae、Claude Code、Codex 等）：
+> **仅适用于原版**：这段说明和下面的「一行命令」按原版的安装说明（aerial.qust.me）下载、安装的是原版 APK，签名和这个 fork 不同。装这个 fork 请用下面的「手动」步骤。
+
+**让 Agent 装（原版）**：把下面这段发给能在电脑上运行命令的 Agent（WorkBuddy、豆包电脑版、千问电脑版、Trae、Claude Code、Codex 等）：
 
 ```text
 请帮我把开源电视桌面 Aerial 装到我的电视上，并设为开机进入的桌面。
@@ -106,15 +115,9 @@ adb connect 192.168.1.20:39201   # 无线调试主页面上的另一组 IP:端�
 
 **没有电脑**：有用户用手机上的甲壳虫 ADB 助手、超级小爱装成功过，本仓库没有逐一实测。步骤和上面的 Windows 步骤一样，装好后建议再用电脑跑一遍验收。
 
-**一行命令（macOS / Linux）**：
+**一行命令（仅适用于原版）**：原版的 `curl -fsSL https://aerial.qust.me/install.sh | KEEP_ADB=1 TV=192.168.1.20 bash` 装的是原版 APK，不要用来装这个 fork。
 
-```bash
-curl -fsSL https://aerial.qust.me/install.sh | KEEP_ADB=1 TV=192.168.1.20 bash
-```
-
-只有无线调试的电视（见第 1 步）先 `export ADB_PAIR=<配对屏 IP:端口> ADB_CODE=<6 位配对码> ADB_CONNECT=<无线调试主页 IP:端口>`，再跑上面的命令；没有配对码入口的（TCL Q10M、Q10L、鹤 6 Ultra 等）先按[分品牌说明](docs/devices/adb-by-brand.md)用数据线连一次、运行 `adb tcpip 5555`，之后照常跑上面的命令。
-
-**手动**：下载 [aerial-standard.apk](https://aerial.qust.me/download/aerial-standard.apk)。只有无线调试的电视（见第 1 步）按下面两种情况之一先处理好，再运行命令：
+**手动（这个 fork）**：下载 [aerial-standard.apk](https://github.com/f4cker/aerial-tv/releases/latest/download/aerial-standard.apk)（装不上时用 [aerial-guard.apk](https://github.com/f4cker/aerial-tv/releases/latest/download/aerial-guard.apk)，命令里的文件名换成它）。装过原版的电视先运行 `adb uninstall app.orchard.tv`。只有无线调试的电视（见第 1 步）按下面两种情况之一先处理好，再运行命令：
 
 - **有配对码入口**（索尼 BRAVIA 的 Android 14 等）：按第 1 步配对，连上后运行一次 `adb tcpip 5555`，命令的第一行才用 5555；不运行的话，第一行换成无线调试主页面的 IP:端口，其余不变。
 - **没有配对码入口**（TCL Q10M、Q10L、鹤 6 Ultra 等）：按[分品牌说明](docs/devices/adb-by-brand.md)用数据线把电视连到电脑，授权后运行一次 `adb tcpip 5555`；没走这一步时，命令第一行的 `adb connect <电视IP>:5555` 不适用。
@@ -137,13 +140,13 @@ Windows 用 Agent 装，或照[安装说明](site/agent.md)里的 Windows 步骤
 
 | 下载 | 用在 |
 |---|---|
-| [aerial-standard.apk](https://aerial.qust.me/download/aerial-standard.apk) | Android 5.0 及以上，先装这个 |
-| [aerial-guard.apk](https://aerial.qust.me/download/aerial-guard.apk) | standard 装不上、提示不允许安装桌面类 App 时 |
-| [aerial-lite.apk](https://aerial.qust.me/download/aerial-lite.apk) | Android 4.0–4.4（见下面的 [Aerial Lite](#lite)） |
+| [aerial-standard.apk](https://github.com/f4cker/aerial-tv/releases/latest/download/aerial-standard.apk) | Android 5.0 及以上，先装这个 |
+| [aerial-guard.apk](https://github.com/f4cker/aerial-tv/releases/latest/download/aerial-guard.apk) | standard 装不上、提示不允许安装桌面类 App 时 |
+| [aerial-lite.apk](https://aerial.qust.me/download/aerial-lite.apk)（原版） | Android 4.0–4.4（见下面的 [Aerial Lite](#lite)） |
 
 装好后按主页键：系统问「使用哪个应用」时选 Aerial、再选「始终」就设好了（原生 Android TV 一般是这样）。直接回到原桌面、不问（国产电视大多这样）时，从「我的应用」打开 Aerial，它会弹出「设为主屏幕」，按里面的入口去电视设置里打开桌面守护（无障碍）和通知使用权；电视设置里没有这些入口时，Aerial 只能当普通 App 用，要接管主页键还得用上面的命令或 Agent 设置一次（覆盖安装，不丢设置）。
 
-**升级**：1.32 起，有新版本时控制中心会出现「有新版本」，点进去选「下载并安装」，在电视自己的安装界面确认（小米、TCL 上验证过），装完回到 Aerial，设置都保留。电视不让 App 安装应用时，升级就是再运行一次安装命令：升级页上有二维码，手机扫码能直接复制这台电视的命令，或者交给 Agent。1.31 及以前没有这个按钮，这一次还是要再运行一次安装命令。
+**升级**：这个 fork 的新版本从 [f4cker/aerial-tv 的 Release](https://github.com/f4cker/aerial-tv/releases/latest) 下载（GitHub 读不到时用 GitHub API 兜底）。1.32 起，有新版本时控制中心会出现「有新版本」，点进去选「下载并安装」，在电视自己的安装界面确认（小米、TCL 上验证过），装完回到 Aerial，设置都保留。电视不让 App 安装应用时，升级就是按上面的「手动」步骤再装一次（覆盖安装，设置保留）。1.31 及以前没有这个按钮，这一次还是要再运行一次安装命令。
 
 <a id="lite"></a>
 
@@ -178,6 +181,8 @@ adb shell am start -n app.orchard.tv.lite/.HomeActivity
 
 ### 还原
 
+还原不下载 APK，原版的脚本对这个 fork 同样适用：
+
 ```bash
 curl -fsSL https://aerial.qust.me/install.sh | TV=192.168.1.20 bash -s restore
 ```
@@ -198,7 +203,8 @@ curl -fsSL https://aerial.qust.me/install.sh | TV=192.168.1.20 bash -s restore
 - **只用 U 盘装了 APK**：1.32 起「我的应用」里有 Aerial 的图标，打开后会提示怎么设为主屏幕。只装 APK 时按主页键、开机和待机后还是原桌面，要用上面的命令或 Agent 再设置一次（会覆盖安装，不丢设置）。
 - **TCL 弹出「多屏互动」**：按遥控器「右」再按确认，选「同意」。
 - **创维 `adb install` 报 `INSTALL_FAILED_USER_RESTRICTED`**：先运行 `adb shell settings put global verifier_verify_adb_installs 0` 再装（用户反馈，详见[安装说明](site/agent.md#常见情况)）。
-- **提示不允许安装桌面类 App**：命令最后加 `-s guard`，或下载 [aerial-guard.apk](https://aerial.qust.me/download/aerial-guard.apk)。
+- **提示不允许安装桌面类 App**：下载 [aerial-guard.apk](https://github.com/f4cker/aerial-tv/releases/latest/download/aerial-guard.apk) 按「手动」步骤装。
+- **提示签名冲突（`INSTALL_FAILED_UPDATE_INCOMPATIBLE`）**：电视上装的是原版，先 `adb uninstall app.orchard.tv` 再装。
 - **`KEEP_ADB=1` 是什么**：小米待机后会关掉 ADB，加上它 Aerial 会重新打开，方便以后升级。
 - **原来的桌面、会员、小爱、账号和有线电视还在吗**：都在。Aerial 只换桌面，原来的桌面在 App 列表里（小米影视、PatchWall 从「桌面」磁贴进），小爱同学、小米账号、有线电视照常。开机广告是固件播的，去不掉。
 
@@ -338,9 +344,9 @@ curl -fsSL https://aerial.qust.me/install.sh | TV=192.168.1.20 bash -s restore
 最后把整理好的报告给我看，我同意后再提交到 GitHub。
 ```
 
-**2. 用手机提交**：控制中心 → 个性化，扫二维码，手机页最下面「反馈问题 → 显示诊断信息 → 去 GitHub 反馈」。型号和版本会自动填进[机型适配模板](https://github.com/pengchujin/aerial-tv/issues/new?template=device.yml)，诊断信息自动复制，粘贴进去就行。
+**2. 用手机提交**：控制中心 → 个性化，扫二维码，手机页最下面「反馈问题 → 显示诊断信息 → 去 GitHub 反馈」。型号和版本会自动填进这个 fork 的[机型适配模板](https://github.com/f4cker/aerial-tv/issues/new?template=device.yml)，诊断信息自动复制，粘贴进去就行。
 
-电脑上也可以自己跑：`curl -fsSL https://aerial.qust.me/tools/report.sh | TV=<电视IP> bash`（只读）和 `curl -fsSL https://aerial.qust.me/tools/selftest.sh | TV=<电视IP> bash`（按主页键、打开设置，看 Aerial 能不能回来），把两份输出贴进模板。诊断信息不含账号、IP、Wi-Fi 名称和 App 列表。你的电视能正常用，也欢迎用[实测可用模板](https://github.com/pengchujin/aerial-tv/issues/new?template=works.yml)告诉大家。
+电脑上也可以自己跑：`curl -fsSL https://aerial.qust.me/tools/report.sh | TV=<电视IP> bash`（只读）和 `curl -fsSL https://aerial.qust.me/tools/selftest.sh | TV=<电视IP> bash`（按主页键、打开设置，看 Aerial 能不能回来），把两份输出贴进模板。诊断信息不含账号、IP、Wi-Fi 名称和 App 列表。你的电视能正常用，也欢迎用[实测可用模板](https://github.com/f4cker/aerial-tv/issues/new?template=works.yml)告诉大家。
 
 ## 开发
 

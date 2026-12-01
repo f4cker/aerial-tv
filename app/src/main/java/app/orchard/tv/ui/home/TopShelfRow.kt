@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import app.orchard.tv.apps.AppEntry
 import app.orchard.tv.apps.TileArt
 import app.orchard.tv.shelf.ShelfItem
@@ -85,8 +86,11 @@ internal fun TopShelfRow(
     header: @Composable () -> Unit,
     onFocused: (ShelfItem) -> Unit,
     focusedIndex: Int,
-    /** The card's activity, and the card's rectangle in the window, which the app grows out of. */
-    onOpen: (Intent, Rect?) -> Unit,
+    /** The card's activity, the card's rectangle in the window, which the app grows out of, and its key ([cardKey]). */
+    onOpen: (Intent, Rect?, String) -> Unit,
+    /** The card ([cardKey]) its app is coming back into (HomeScreen's landing), and how far, 1 down to 0. */
+    landingKey: String? = null,
+    landing: () -> Float = { 0f },
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -114,7 +118,8 @@ internal fun TopShelfRow(
         if (reduced) scrollX.snapTo(target) else scrollX.animateTo(target, spring(dampingRatio = 1f, stiffness = 280f))
     }
     Box(
-        modifier.graphicsLayer {
+        // Over the top row while a card takes its app back in, which shrinks from the whole window.
+        modifier.zIndex(if (landingKey != null && items.any { cardKey(section, it) == landingKey }) 1f else 0f).graphicsLayer {
             this.alpha = alpha()
             compositingStrategy = CompositingStrategy.ModulateAlpha
         },
@@ -124,6 +129,7 @@ internal fun TopShelfRow(
             key(item.key) {
                 val image = images[item.key]
                 val entry = remember(item, image) { cardEntry(section, item, image ?: placeholder) }
+                val lands = entry.key == landingKey
                 AppTile(
                     app = entry,
                     width = metrics.cardW,
@@ -132,9 +138,9 @@ internal fun TopShelfRow(
                     enabled = enabled,
                     moving = false,
                     onFocused = { onFocused(item) },
-                    onClick = { bounds -> ShelfLaunch.intent(item.intentUri, section.source.pkg)?.let { onOpen(it, bounds?.asFocusedTile()) } },
+                    onClick = { bounds -> ShelfLaunch.intent(item.intentUri, section.source.pkg)?.let { onOpen(it, bounds?.asFocusedTile(), entry.key) } },
                     onLongPress = { },
-                    modifier = Modifier.offset {
+                    modifier = Modifier.zIndex(if (lands) 1f else 0f).offset {
                         IntOffset(
                             (margin + metrics.pitch * index).roundToPx() - scrollX.value.roundToInt(),
                             metrics.cardY.roundToPx(),
@@ -150,16 +156,20 @@ internal fun TopShelfRow(
                         down()?.let { this.down = it }
                     },
                     bakeOnDraw = false,
+                    landing = if (lands) landing else ({ 0f }),
                 )
             }
         }
     }
 }
 
+/** A card's key as an app tile, and in MainActivity.openShelf's landing. */
+internal fun cardKey(section: ShelfSection, item: ShelfItem) = "shelf:${section.key}:${item.key}"
+
 /** A card as an app tile: its picture as the artwork, its title as the name. */
 private fun cardEntry(section: ShelfSection, item: ShelfItem, image: ImageBitmap): AppEntry {
     return AppEntry(
-        packageName = "shelf:${section.key}:${item.key}",
+        packageName = cardKey(section, item),
         label = item.title,
         component = ComponentName(section.source.pkg, ""),
         leanback = true,

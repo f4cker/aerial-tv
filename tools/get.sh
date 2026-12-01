@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # One-line installer for people without a checkout: fetches tools/install.sh (and the TCL helper)
-# and runs it with the APK from the latest release. aerial.qust.me serves this file as /install.sh,
-# with copies of the scripts and APKs (tools/deploy-site.sh), since GitHub is slow or blocked in China;
-# GitHub is the fallback.
+# and runs it with the APK from the latest release.
 #
-#   curl -fsSL https://aerial.qust.me/install.sh | TV=<tv-ip> bash
+# Fork (f4cker/aerial-tv): the scripts come from this fork on GitHub only, and install.sh downloads
+# the fork's APKs. aerial.qust.me's /install.sh is the original's copy of this file (deployed by
+# the original's tools/deploy-site.sh) and installs the original, signed differently; with
+# AERIAL_UPSTREAM=1 this script fetches the original's scripts too, which install the original.
+#
+#   curl -fsSL https://raw.githubusercontent.com/f4cker/aerial-tv/main/tools/get.sh | TV=<tv-ip> bash
 #   curl -fsSL .../install.sh | KEEP_ADB=1 TV=<tv-ip> bash      # TVs that switch ADB off (Xiaomi)
 #   curl -fsSL .../install.sh | TV=<tv-ip> bash -s guard        # firmwares that refuse launchers
 #   curl -fsSL .../install.sh | TV=<tv-ip> bash -s repair       # Home opens the TV's launcher again
@@ -15,7 +18,8 @@
 # downloaded into ~/.cache/aerial and used from there.
 set -euo pipefail
 : "${TV:?set TV to the TV IP address, e.g. curl ... | TV=192.168.1.20 bash}"
-REPO=pengchujin/aerial-tv
+REPO=f4cker/aerial-tv
+[ "${AERIAL_UPSTREAM:-0}" = 1 ] && REPO=pengchujin/aerial-tv
 REF="${AERIAL_REF:-main}"
 RAW="https://raw.githubusercontent.com/$REPO/$REF"
 SITE=https://aerial.qust.me
@@ -41,8 +45,9 @@ dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 mkdir -p "$dir/tools"
 for f in install.sh restore.sh tcast-push.py; do
-  # The site has main's scripts as of the last release; another ref comes from GitHub only.
-  { [ -z "${AERIAL_REF:-}" ] && curl -fsSL --connect-timeout 10 "$SITE/tools/$f" -o "$dir/tools/$f"; } \
+  # The site has the original's main scripts as of its last release; the fork's, and another ref,
+  # come from GitHub only.
+  { [ -z "${AERIAL_REF:-}" ] && [ "${AERIAL_UPSTREAM:-0}" = 1 ] && curl -fsSL --connect-timeout 10 "$SITE/tools/$f" -o "$dir/tools/$f"; } \
     || curl -fsSL --connect-timeout 10 "$RAW/tools/$f" -o "$dir/tools/$f"
 done
 chmod +x "$dir/tools/"*.sh "$dir/tools/tcast-push.py"
