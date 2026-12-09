@@ -4,11 +4,11 @@
 
 ## Fork 现状（f4cker/aerial-tv）
 
-这个仓库是 [pengchujin/aerial-tv](https://github.com/pengchujin/aerial-tv) 的 fork，下面的「现状」各节到 2026-11-27 为止都是上游的记录（issue 编号指上游仓库）。fork 和上游的差异：
+这个仓库是 [pengchujin/aerial-tv](https://github.com/pengchujin/aerial-tv) 的 fork，下面的「现状」各节到 2026-12-08（上游 2.27）为止都是上游的记录（issue 编号指上游仓库）。fork 和上游的差异：
 
 - **签名**：发布的 APK 用 Flick 的发布证书签名（证书和签名脚本在维护者本机，不进仓库）。包名仍是 `app.orchard.tv`，和上游签名不同，装过上游版的电视要先卸载（会清掉设置）。`local/signing.properties` 不在时 release 构建用 debug 证书签，所以构建后一定要再用 Flick 证书签一次。
 - **更新源**：只认 fork 的 GitHub Release（`update/ReleaseSource.kt`：`releases/latest/download/` 下的 `version.txt`、`notes.json`、`aerial-<flavor>.apk`；`version.txt` 读不到时用 GitHub API `repos/f4cker/aerial-tv/releases/latest` 的 tag 兜底）。不问上游官网和上游 Release；控制中心的升级二维码打开 fork 的 Release 页。图标库（`IconLibrary`）仍用上游官网的 `aerial.qust.me/icons/`。
-- **版本号**：`2.21-flick.N`（上游版本号 + fork 序号），比较时先比上游部分再比 N（2.21-flick.2 在 2.21-flick.1 之后，2.22 在两者之后，`AerialVersion`）；`versionCode` 每次发版加 1（2.21-flick.1 是 171）。
+- **版本号**：`<上游版本>-flick.N`（上游版本号 + fork 序号，同步上游后 N 从 1 重新数），比较时先比上游部分再比 N（2.21-flick.2 在 2.21-flick.1 之后，2.22 在两者之后，`AerialVersion`）；`versionCode` 每次发版加 1，同步上游时取「上游 versionCode + 1」和「fork 当前 + 1」中较大的那个（2.21-flick.1 是 171，同步 2.27（184）后 2.27-flick.1 是 185）。
 - **Top Shelf**：别的 App 用 ContentProvider（action `app.orchard.tv.action.TOP_SHELF`）向首页第一排上方提供内容，全屏海报 / 卡片行两种样式，接口和安全约束见 ARCHITECTURE「顶部展示」。Flick 是第一个提供方。
 - **分层磁贴约定**：App 在 manifest 里声明 `app.orchard.tv.tile.background` / `app.orchard.tv.tile.foreground` 两条 meta-data，给 Aerial tvOS 式的两层磁贴（ARCHITECTURE「磁贴图」）。
 - **tvOS 打磨**：从磁贴、Top Shelf 卡片或海报打开 App 时从那块矩形放大展开，回来时缩回原位（ARCHITECTURE「打开 App 与回来」）；Top Shelf 海报按上展开、剧照缓慢推移。
@@ -18,11 +18,138 @@
 
 **发版流程**（不使用 GitHub Actions，全部在本机）：
 
-1. 改 `app/build.gradle.kts` 的 `versionName`（`2.21-flick.N`）和 `versionCode`（加 1），本地跑 `./gradlew :app:testStandardDebugUnitTest :app:assembleStandardRelease :app:assembleGuardRelease`。
+1. 改 `app/build.gradle.kts` 的 `versionName`（`<上游版本>-flick.N`，如 `2.27-flick.N`）和 `versionCode`（加 1），本地跑 `./gradlew :app:testStandardDebugUnitTest :app:assembleStandardRelease :app:assembleGuardRelease`。
 2. 用 Flick 发布证书给两个 APK 重新签名（zipalign + apksigner），核对证书 SHA-256，命名为 `aerial-standard.apk`、`aerial-guard.apk`。
 3. 在模拟器或电视上装签好的包验证（`adb install -r`，不卸载、不清数据）。
-4. `gh release create v2.21-flick.N --repo f4cker/aerial-tv`（写好说明）上传两个 APK 和 `version.txt`（只有版本号，如 `2.21-flick.7`）。
+4. `gh release create v<上游版本>-flick.N --repo f4cker/aerial-tv`（写好说明）上传两个 APK 和 `version.txt`（只有版本号，如 `2.27-flick.1`）。
 5. Release 建好后生成 `notes.json`（`gh api 'repos/f4cker/aerial-tv/releases?per_page=12' | python3 tools/release-notes.py`，这样含新版本的说明）和 `SHA256SUMS`（`shasum -a 256 aerial-standard.apk aerial-guard.apk version.txt notes.json`），`gh release upload` 补上，确认它是 latest。电视的升级页读的就是这五个附件。
+
+## 现状（2026-12-08 下午，2.27 发版）
+
+- **2.27（versionCode 184）+ Aerial Lite 1.48（50），2026-12-08 发布**（[v2.27](https://github.com/pengchujin/aerial-tv/releases/tag/v2.27)）：下面一节的海信 VIDAA 两处（cb245c0）、鼠标 / 手柄防崩扩到手柄（55ed03f）、Neon 的加固和内存优化 + 守护列表检查等过自己重绑再查（d1067cf）。三个包签名 e089…，standard、guard 单测各 342 个全过，Lite lint 通过。两台装正式包回归：小米 MFTR0（install-multiple + 31.dm，speed-profile / install-dm）、TCL MT5879（`tcast-push.py`，截图确认焦点在「同意」后确定，compile speed，两个 walleve 服务保留）；selftest 守护、主页键（小米从设置 0.4 s、TCL 从浏览器 0.3 s）通过，`logcat -b crash` 没有 Aerial。装正式包之前用同代码的测试包看过：首页磁贴 / 底板、控制中心、照片屏保（小米）和航拍屏保（TCL）进出正常，TCL 一直 60 Hz。**没验证的**：屏保开始 1.1 s 隐藏 Home 那一刻（截图抓不到）、安卓 8/9 上的硬件位图、海信 H43E3A（没真机）、Lite 在安卓 4 上。小米控制中心亮度显示 1，2.26 上也一样，不是这版改的。**下次发版 versionCode ≥ 185，Lite ≥ 51。**
+
+## 现状（2026-12-08，2.26 之后，已随 2.27 发布）
+
+- **海信 H43E3A（VIDAA_TV，MSD6A648，安卓 6）两处**，来自报告人私下发来的逆向报告（没有 issue，报告人自己用 App 实测过接口；见 [hisense-vidaa.md](devices/hisense-vidaa.md) 末节）：
+  - 从 HDMI 回 Aerial 后中间件停在 HDMI → 闪 HDMI 画面、别的 App 硬解失败：`HisenseSources.releaseToAndroid`，`MainActivity.resumeWork` 150 / 850 ms 后在后台线程切回 2562（`releaseInput`）。
+  - 控制中心亮度行改成面板背光 0–30（`VidaaBacklight` + `JamdeoBinder`，`Brightness.notches` 替代控制中心的 `laser` 布尔）；Lite 共享这两个文件（`lite/build.gradle.kts` 复制）。
+  - 验证：standard 单测全过（`VidaaBacklightTest` 用假 binder 核对报文、先切模式再写值；`HisenseSourcesTest` 加两条），standard / guard / Lite release 编译通过、Lite lint 通过。**没真机**：需要给报告人测试包，请其开 issue 回报。
+
+## 现状（2026-12-08 发版）
+
+- **2.26（versionCode 183），2026-12-08 发布**（[v2.26](https://github.com/pengchujin/aerial-tv/releases/tag/v2.26)）：下面 12-08 巡检的 #1945 #1947 #1924 #1946；Lite 没改，Release 里附的还是 1.47（49），字节数和 2.25 时一样。**只发了已提交的 main**（f41462a，干净 worktree `/tmp/aerial-wt-1208` 编译），另一个会话没提交的手柄 / 鼠标改动不在里面。三个包签名 e089…6685，standard 单测在干净 worktree 全过。两台装正式包回归：小米 MFTR0（install-multiple + `assets/aerial-dm/31.dm`，speed-profile / install-dm）selftest 守护、主页键从设置 0.3 s、HDMI 1 / DTMB 打开后主页键回 Aerial；TCL（`tcast-push.py`，截图确认焦点在「同意」后确定，compile speed）守护约 30 s 内回到无障碍列表（两个 walleve 服务不变），主页键从浏览器 0.2–0.3 s，selftest `INPUTS=1` 7 个信号源都打开再回来；两台 `logcat -b crash` 没有 Aerial。官网已部署：两个域名 `/download/version.txt`=v2.26，notes.json 第一条 2.26，三个 APK 字节数和 Release 一致（standard 3251141、guard 3250849、lite 1014296），`/tools/install.sh`、`/tools/selftest.sh` 和仓库一致，`/diag/aerial-710.apk` 还在。四个修过的 issue 贴了发布链接（`local/triage/release-2.26-posts.py`），留着等确认。两台现在装的是正式包 2.26（183）；**下次发版 versionCode ≥ 184，Lite ≥ 50**。
+- 上一节说「测试包含另一个会话的手柄改动」的那个包已被正式包覆盖。
+
+## 现状（2026-12-08 巡检）
+
+- **2026-12-08 全量巡检**（记录 `local/triage/2026-12-08-full.md`，回复 `replies-2026-12-08.py`，37 条已发）：343 issue / 72 PR，新 issue 29 个，有新回复 28 个，最后是用户发言的 72 个逐个读过（含 #1924 附件、#1913 #1880 的日志）。关了 10 个：#1916 #1906 #1887 用户确认 2.25 修好；#1942 #1926 实测结果进 README 后关；#1923 文档补进 README 后关；#1930 和 #1929 重复；#1927 是别人改包名的 HaloTV，不是我们的版本。复查时没有新 issue，剩下 35 个用户最后发言的都是之前定了不回的，#1839 等户主。**以下都在 main 上、没发版、没推送**：
+  - **#1945 乐视 X4-50（安卓 6）取不到静帧**（a4ad627，`FilmKeyFrameTest`）：H.264 软解只有 `OMX.google.ffh264.decoder`，不在名单 → 名单都没有时再试电视列出的、能解该格式的 `OMX.google.*` / `c2.android.*`。没真机。
+  - **#1947 Fire TV 一体机 AFTTOR001 设置打不开**（edf6a28）：`ACTION_SETTINGS` 是 CTS 空壳，叫出亚马逊原桌面后被守护拉回 → 先开 `com.amazon.tv.launcher/.ui.MainSettingsActivity`（报告人 adb 实测停得住）。HDMI 切不了：Fire OS 重定向第三方 passthrough、切输入要亚马逊签名权限，回复说明做不了。没真机。
+  - **#1924 坚果 K637CN（安卓 13）standard 任务不可见**（aa22a2f）：见 [jmgo-s621.md](devices/jmgo-s621.md)。按功能（`com.jmgo.launcher` + 安卓 13）用 HOME intent 拉回，报告人写死型号固件号的补丁没合。没真机。
+  - **#1946 小米 4A（安卓 6）任务中心清空后停在 PatchWall**（bdd64f5）：见 ARCHITECTURE 守护一段 `onAerialHomeRemoved`。小米 MFTR0 上 `am stack remove` 移除 Aerial 任务（进程还在）：窗口事件照常 0.1 s 拉回，新代码在 Aerial 已回到前台后才触发、没有多拉一次；任务中心「清空全部」在 MFTR0 上结束进程，复活后 0.6 s 回来。安卓 6 那条路（没有窗口事件）没真机验证。
+  - 文档（2741fdf）：README 中英加 ASTR0 安卓 14（#1942）、康佳 LED55SN2（#1926）、TUN 模式连不上 ADB（#1923）。
+  - C 类要了信息：#1880（请试开 LiveTv 再回桌面能否恢复声音，能的话 Lite 开机自动做一次）、#1913（小爱已识别「电视关机」，但等云端指令超时 `DIALOG_START`，请在原桌面下对照）、#1933（创维 85A6F Ultra 安卓 12：skyresource 放行命令；卡住时试 HOME intent，有效就把 `hidesStandardTasks` 扩到安卓 12）、#1936 #1937 #1949（三台小米开机停在原桌面 / 蓝色界面 / 无信号，要开机那一刻的日志）、#1910 #1925 #1922 #1938 #1928 #1932 #1934 #1920 #1948。
+- 验证：standard 单测在干净 worktree（只含 HEAD）313 个全过，Lite 编译通过；Lite 没有对应代码（没有影片取帧、没有守护）。小米 MFTR0 装测试包（install-multiple + 31.dm，speed-profile / install-dm；**这个包含另一个会话没提交的手柄改动**，versionCode 仍是 182）：selftest 守护、主页键从设置 0.3 s；HDMI 1、DTMB 打开后主页键回 Aerial；屏保进出录屏 86 帧最暗 113、没有黑帧。TCL 没装、没回归。**下次发版 versionCode ≥ 183，Lite 没改。**
+- selftest 把仓库根目录下另一个会话留的 `aerial-selftest-MiTV-MFTR0.md` 覆盖成了本次结果（它不认输出目录）。
+
+## 现状（2026-12-06 发版）
+
+- **2.25（versionCode 182），Lite 1.47（49），2026-12-06 发布**（[v2.25](https://github.com/pengchujin/aerial-tv/releases/tag/v2.25)）：下面 12-06 巡检的 #1618 #1918 #1906 #1908 #1910 #1712 #1916 #1917 #1902 #1904 和 PR #1898 #1899；Lite 同步了 #1910。**只发了已提交的 main**（98a5719，干净 worktree `/tmp/aerial-wt` 编译），另一个会话没提交的手柄 / 鼠标改动不在里面。三个包签名 e089…6685，standard 单测 309 个、Lite 单测 8 个、Lite lint 0 错误。两台装正式包回归：小米 MFTR0（install-multiple + APK 里的 `assets/aerial-dm/31.dm`，speed-profile / install-dm）selftest 守护、主页键从设置 0.3 s、信号源 HDMI 2 / ATV 打开对；TCL（`tcast-push.py`，截图确认焦点在「同意」后确定，compile speed）selftest 守护、主页键从浏览器 0.3 s、7 个信号源、航拍屏保进出，装完守护约 30 s 内自己加回无障碍列表（两个 walleve 服务不变）；两台 `logcat -b crash` 没有 Aerial。官网已部署：两个域名 `/download/version.txt`=v2.25，notes.json 第一条 2.25，三个 APK 字节数和 Release 一致（standard 3250633、guard 3250455、lite 1014296），`/tools/install.sh`、`/tools/selftest.sh` 和仓库一致，`/diag/aerial-710.apk` 还在。修过的 issue 和 PR #1898 #1899 贴了发布链接（`local/triage/release-2.25-posts.py`），issue 留着等确认。两台现在装的是正式包 2.25（182）；**下次发版 versionCode ≥ 183，Lite ≥ 50**。
+
+## 现状（2026-12-06 巡检）
+
+- **2026-12-06 全量巡检**（记录 `local/triage/2026-12-06-full.md`，回复 `replies-2026-12-06.py`，33 条已发）：323 issue / 73 PR，新 issue 19 个、新 PR 3 个（#1898 #1899 #1919），有新回复 13 个，逐个读过（含 #1910 #1712 #1917 的照片、#1880 的诊断汇总）。关了 8 个：#1879 #1383 用户确认，#1907 #1905 #1915 实测结果进 README 后关，#1764 #1602 #1517 十天没回音。#1883 报告人自己关了（MFTP0 设置面板一按就关，是他把 Aerial 设成默认桌面造成的，按守护方式正常）。**以下都在 main 上、没发版、没推送**：
+  - **#1618 极米 H6 4K 屏保 1.5 秒开关四次**（6186201）：首页按返回 150 ms 后开屏保是排队的匿名任务，连按两下排了两个，第三下关掉屏保后第二个又打开 → 一个 `startAsked`，任何按下 / 触摸取消。小米 MFTR0 实测：连按两下返回只开一次；返回、返回、下不开；屏保里按下键关掉。Lite 按返回是立即开，没有这个问题。
+  - **#1906 小米 4A HDMI 1 被叫成 HDMI 3**（4e85f78，`DroidlogicSourceTest`）：见 ARCHITECTURE 小米播放器兜底一段。没真机。
+  - **#1908 OPPO M632**（24186ef）：devices.json 内置 `hidden [3,4]`、`ignoresScreenBrightness`；一个 intent 有两个以上 App 能接、其中只有一个系统 App 时指定给它（`toTheTvApp`，电视磁贴的频道链接 ES 文件浏览器也接）。没真机。
+  - **#1910 #1712 国美 Cultraview 信号源**（71c7ea0，app + Lite）：先开 `com.cultraview.setting/.SourceActivity`。没真机。
+  - **#1916 #1917 索尼升级向导被守护挡掉**（0501ce0，`SetupHomeTest`）：见 ARCHITECTURE 原桌面一段。没真机。
+  - **#1904 selftest 在安卓 5 上误报没授权**（a78b47c）：读 `grantedPermissions:`。官网脚本发版部署后更新。
+  - **#1902 手机页数字家长密码「解锁」点了没反应**（5dd8857）：页面逻辑没错（headless Chrome 渲染确认表单在），输入框没有边框、没输满 4 位时点「解锁」什么也不做，被当成坏了 → 没输满时点「解锁」把光标放进输入框。
+  - **#1918 小米儿童乐园磁贴被 0.2 s 拉回**（00ac0fd）：见 ARCHITECTURE 原桌面一段。小米 MFTR0 先复现（`running_package_name switched to com.mitv.tvhome`），改后打开 8 秒仍在儿童界面，按主页键回 Aerial（`visit over (Home pressed)`）。Lite 没有守护。
+  - PR：合 #1898（坚果 / 微果光机亮度 `JmGODlpManager` get/set(512)，c27ffaf）、#1899（安卓 5/6 用自带 Apple 根证书走 HTTPS 播航拍，38ec615；Apple 的 HTTP 现在一律 302 到 HTTPS）。**两个 PR 的合入回复等推送 main 时再发**。PR #1919（温度单位、AM/PM，草稿）是功能，回复了功能轮次再看。
+  - 文档（9e61cdf）：README 中英加创维 55E6200、7S60_A5 ⚠️、极米 RS30 Pro ⚠️；skyworth-coocaa.md 记 8S70_E6200、7S60_A5（无障碍只能 Aerial 自己开、快捷键绑 Aerial）、50M9S 后续（cls 要全限定名、属性在 logd 前写回）、手机 ADB 工具在创维上授不了权（#1896）。
+- 验证：standard 单测 309 个全过（干净 worktree，只含已提交的 HEAD），Lite 编译通过；测试包 versionCode 181（versionName 2.24-test，只改在 `/tmp/aerial-wt`，**未提交**）。小米 MFTR0（install-multiple + APK 里的 `assets/aerial-dm/31.dm`，speed-profile / install-dm；注意 `baselineProfiles/*/…dm` 没有 manifest.json，安卓 14 报 `INSTALL_FAILED_BAD_DEX_METADATA`）：主页键从设置拉回、7 个信号源（HDMI 4 按档案隐藏）里打开 HDMI 1 / DTMB / AV 都对、照片屏保进出录屏 229 帧最暗 114.8 无黑帧、#1618 #1918 如上、`logcat -b crash` 没有 Aerial。TCL MT5879（`tcast-push.py`，截图确认焦点在「同意」后确定，compile speed）：selftest 守护、主页键从浏览器 0.4 s、7 个信号源、航拍屏保进出截图正常，两个 walleve 服务不变。安卓 5 模拟器（aerial21）：#1899 的 HTTPS 下载正常，没有证书错误，影片因模拟器软解不支持 High@4.0 报 `DECODING_FAILED`，播放本身没验证。**现在两台装的是测试包 181，下次发版 versionCode ≥ 182，Lite 改过（SystemIntents）≥ 49**。
+- **户主还在考虑 / 观察（2026-12-06），先不做，巡检时不必再问**：
+  - #1839 TCL V751 固件（V8-T653T11-LF1V751 / 2026100921）按固件内置 `neverFilterKeys`。好处：待机后电源键一次点亮（守护过滤按键时电源键经 system_server 重新注入，`interceptStrWakeup` 判成非法、整机又挂起，要隔 9–22 秒按第二次；两位报告人用 ADB 写这个开关后各两轮都一次点亮）。代价：主页键交给系统，从别的 App 按先闪 TCL 桌面约 0.4 s，在 Aerial 首页按约 0.9 s 才回来。过滤开着时所有键都被重新注入，没法只放过电源键。不内置时两位报告人已经用 ADB 写着。
+  - #1518 一组（#1915 7S60_A5、#1731 6H70_M9S、#1836 8R720_A5FP、#1546，以及 8H57_H5 / 8H26_M9）按型号内置 `filterHomeAlways`。好处：主页键直接回 Aerial，不再闪酷开桌面（一般 0.2–0.9 s，50M9S 从别的 App 按会卡在酷开桌面 7–20 s），7S60_A5 开机也稳；报告人都已用 ADB 实测有效。代价：P7F、7T633、7S60_A5 上按住音量只走一格（8H57_H5 / 8H26_M9 照常连续，8R39_K5C 本来就没有这个代价）；所有键经系统重新注入，新机型有未知风险；固件杀 Aerial 进程的机型（7S72_A4 的 SkyLowMem）没用。
+- #1896 户主 2026-12-06 定：官网、README、agent.md 里「没有电脑可以用甲壳虫 ADB 助手、超级小爱」的说明先保留（10-23 PR #32 加的，比「不推荐其他 App」的规则早），巡检时不再当成违规提出。
+- 没做完：#1410 图标全黑（1024 px 图标的测试 APK 没签名、缺 dex，装不上，没复现）；#1900 Lite 夏普 4.4.2 航拍黑屏在等完整日志。
+
+## 现状（2026-12-04 发版）
+
+- **2.24（versionCode 180），Lite 1.46（48），2026-12-04 发布**（[v2.24](https://github.com/pengchujin/aerial-tv/releases/tag/v2.24)）：下面 12-04 巡检的 #1530 #1889 #1888 #1887、PR #1894 #1895，以及另一个会话已提交的 keep_adb 修复（ccd99b2）；Lite 同步了 #1895。**只发了已提交的 main**：在干净 worktree 里从 9f168e2 编译，另一个会话没提交的「手柄 / 鼠标让系统重启的记忆」（`HomeGuardService` / `GamepadDevices` / `ConfigReceiver`，见下面 12-04 那条）**不在 2.24 里**。三个包签名 e089…6685，standard 单测 302 个、Lite 单测 8 个、Lite lint 0 错误。两台装正式包回归：小米 MFTR0（install-multiple + 31.dm，speed-profile / install-dm）selftest 守护、主页键从设置 0.4 s、8 个信号源；TCL（`APK_FILE=… KEEP_ADB=1 install.sh guard`：adb 安装 `INSTALL_FAILED_VERIFICATION_FAILURE` 后自动走多屏互动，截图确认焦点在「同意」后确定，装完 speed）selftest 守护、主页键从浏览器 0.4 s、7 个信号源，两个 walleve 服务、AerialDream 屏保、开机进入两项、用量统计都不变；两台 `logcat -b crash` 没有 Aerial。官网已部署：两个域名 `/download/version.txt`=v2.24，notes.json 第一条 2.24，三个 APK 字节数和 Release 一致（standard 3248449、guard 3248304、lite 1013911），官网 `install.sh` / `selftest.sh` 和仓库一致，`/diag/aerial-710.apk` 还在。#1530 #1889 #1888 #1887 和 PR #1894 #1895 贴了发布链接（`local/triage/release-2.24-posts.py`），issue 留着等确认。两台现在装的是正式包 2.24（180），雷鸟 Ultra 还是测试包 178；**下次发版 versionCode ≥ 181，Lite ≥ 49**。
+- `gh release create --target` 要写完整 SHA 或分支名，短 SHA 返回 422 `target_commitish is invalid`。
+
+## 现状（2026-12-04 巡检）
+
+- **2026-12-04 全量巡检**（记录 `local/triage/2026-12-04-full.md`，回复 `replies-2026-12-04.py`，发出 `posted-2026-12-04.txt`，47 条）：333 issue / 73 PR，新 issue 8 个（#1885–#1891、#1893）、新 PR 2 个（#1894 #1895）、有新回复 16 个，逐个读过（含 #1880 #1821 #1530 的附件）。关了 28 个：#1867 #1878 #1821 用户确认，#1885 #1893 重复（指到 #1785 #1839），#1891 固件开机拦截（进机型表），#1854 自己改的 Lite，21 个十天没回音。复查（`raw-2026-12-04b`）没有新的。main 已推送（连同另一个会话已提交的 ccd99b2 keep_adb）。改动（每个一个提交，已随 2.24 发布）：
+  - **#1530 索尼控制中心一直显示静音、#1889 小米 4A 插网线开机显示 Wi-Fi 禁用**（50ccdf6、389d962）：`refreshSystem` 先在后台读音量 / 网络，等慢的信号源、亮度读完才赋值，中间广播设的新值被旧值盖掉 → 赋值时在主线程读；控制中心打开时和开着每 3 秒也读音量。Lite 没有静音显示，网络是收到广播时同步读，不用移植。
+  - **#1888 #1887 坚果 / 微果守护写不进无障碍列表**（d1491f0）：装有 `com.jmgo.hippo` 时 Aerial 自己发 hippo 的广播（在列表里没绑定：false → 1.5 s → true；写完读回没有：true）。**没有坚果，没真机验证**；我们两台没有 hippo，不走这条路。
+  - **#1887 微果 VIMGO C1 Pro 亮度条不动**（8a48c67）：devices.json `VIMGO` 加 `ignoresScreenBrightness`。光机亮度（`JmGODlpManager`）等报告人确认事务号 / 签名后再做。
+  - PR：合 #1894（新疆 / 宁夏 / 广西全称的城市搜索，加 CitiesTest）、#1895（儿童模式：家长加时结束时紧接着的休息提前提醒，app + Lite，带单测）。
+  - 文档（228dd46）：README 中英 Halo 改 ✅、加 TCL Smart TV Pro（BeyondTV4）、创维 1AA46_V58FP ⚠️；xgimi-h3.md 记 H6 4K 的 ResolverActivity 硬编码写回、priority 不通；jmgo-s621.md 记 hippo 和 VIMGO；skyworth-coocaa.md 记 1AA46_V58FP 的 Boot Denial；hisense-vidaa.md 记 HZ32E35A 拔电后无声（待验证）。ARCHITECTURE 记状态读取和 hippo。
+- 验证：standard 单测全过（工作区连同另一个会话未提交的改动 306 个；只取已提交的 HEAD、在干净 worktree 里 302 个），Lite 单测 8 个全过；测试包 versionCode 179（versionName 2.23-test，**未提交**，已改回 176），签名 e089…6685。小米 MFTR0（install-multiple + 31.dm，speed-profile / install-dm）selftest 守护、主页键从设置 0.3 s、8 个信号源；**#1530**：在外面按静音后打开控制中心显示「已静音」，控制中心开着时取消静音，4 秒内变成 12；装完首次启动网络图标是 Wi-Fi；照片屏保进出录屏 338 帧、最暗 115、无黑帧。TCL（`tcast-push.py`，截图确认焦点在「同意」后确定，compile speed）selftest 守护、主页键从浏览器 0.3 s、7 个信号源，航拍屏保进出（录屏只有 15 帧、最暗 94，进出截图都正常），无障碍列表里两个 walleve 服务不变。两台 `logcat -b crash` 里没有 Aerial。
+- **没真机验证的**：#1888 #1887（没有坚果 / 微果）；#1530 #1889 的竞态本身没复现（只验证了重读和图标正常）；#1894 #1895 没上电视。
+- 测试时改过、已改回：小米的静音（原来不静音，静音后又取消）。户主设置没动。
+- 小米 MFTR0、TCL MT5879 现在装的是测试包 179（雷鸟 Ultra 是另一个会话的 178）。**下次发版 versionCode ≥ 180**；Lite 随 PR #1895 改了，**Lite ≥ 48**。
+- 等回复：#1785 #1803 #1823 #1839 #1857 #1879 #1880 #1890 #1618 #1720 #1855，以及 #1530 #1889 #1888 #1887 发版后确认。等户主：#1518 酷开按型号内置 `filterHomeAlways`（同 #1731 #1836 #1546）；#1839 / #1893 如果 `neverFilterKeys` 对照能一次亮，要定 TCL 新固件（2026100921）上是否改成不过滤按键。
+
+## 现状（2026-12-04）
+
+- **小米 MFTR0 唤醒后 ADB 要手动开**（已随 2.24 发布）：户主这台 `keep_adb` 又被守护自己结束了（11-17 修过一次），原因查不到（每次待机强停 Aerial，内存日志丢了）。改成 ADB 被关后 2 秒再判断，「亮屏多久」再参考用量统计里系统的 `SCREEN_INTERACTIVE` / `SCREEN_NON_INTERACTIVE`；结束 keep_adb 时原因存进偏好 `keep_adb_ended`，诊断报告和 ConfigReceiver 回复里能看到。standard 单测通过；小米装本地 release 包（176，install-multiple + 31.dm），keep_adb 改回 true，ADB 待机、户主遥控器开机，1.3 秒后 ADB 自动恢复，keep_adb 仍 true。Lite 没有守护 / keep_adb，不用移植。TCL 没测（它待机时 ADB 一直开着）。
+- **接鼠标或手柄让系统重启的记忆扩到手柄，并且不再把强停误判成崩溃**（未发版）：三台性能对比时，雷鸟 Ultra 27 款（T966D5，安卓 14）上虚拟鼠标和虚拟手柄的十字键都让 system_server 崩了（#1109 同一个固件 bug，见 [ffalcon-t966d5.md](devices/ffalcon-t966d5.md)）。原来的 `mouseDownedSystem` 只管鼠标，只认「接上鼠标后 3 分钟内换了新进程」，手柄不受保护；旧雷鸟 MT5879 上测试强停 Aerial 还被误记成崩溃。现在 `padHang` 也看 `mouseDownedSystem`；安卓 11+ 开着过滤、接着鼠标或手柄时一直记着自己的 pid，下一个进程用 `getHistoricalProcessExitReasons` 查：本次开机里没有这个 pid 的退出记录才算系统崩溃（记录跨重启保留，开机拉起的进程常拿到和上次一样的 pid，所以只认本次开机的；安卓 10 及以下照旧 3 分钟窗口）；`ConfigReceiver --ez forget_input_crash true` 能清掉。standard 单测 303 个全过（`GamepadDevices.motionDownedSystem` 加了 4 个）。测试包 versionCode 177、178（versionName 2.23-test，**未提交**，已改回 176；178 是加了「只认本次开机」之后的）三台都装了：小米 install-multiple + 31.dm（speed-profile / install-dm），两台 TCL `tcast-push.py`（截图确认焦点在「同意」后确定，compile speed）。Ultra：插手柄按十字键过滤自动关、没崩；清掉记忆后手柄让它崩一次，178 上故意等 3 分 20 秒再打开 Aerial，重新绑定时仍记下 `process … left no exit record`，再插手柄、鼠标都不崩。MT5879：清掉误记后，接着虚拟鼠标、虚拟手柄各强停 Aerial 一次，记录都是 `reason 10`，不算。小米没测外设（它本来就按 `xiaomiInput` 关过滤）。**下次发版 versionCode ≥ 179**。
+- **三台补测**（2026-12-04 下午，测试包 178）：4K 航拍连续 55 分钟，三台都没有降频（Thermal Status 一直 0，最高约 66 / 80 / 81°C），界面帧率和内存不随时间变化；每次先强停再打开 App 的切换各 15 次，Aerial 一次没被结束，主页键回 Aerial 399 / 146 / 303 ms（Ultra / MT5879 / MFTR0）；`adb reboot` 各两次：MT5879（TCL「开机进入」是 Aerial）14 秒、开机动画结束前就是 Aerial，MFTR0 先出 PatchWall（16 秒）、约 12 秒后换成 Aerial，**Ultra 重启后 Aerial 不回来**（`TclAppBoot`），把 TCL 的 `boot_app_componentname` 改成 Aerial 后重启三次，18.6–18.8 秒就是 Aerial、守护 29–32 秒绑定；**但在 TCL 桌面里切换桌面模式会被 `com.tcl.ttvs` 改回 TCL 桌面**（见 [ffalcon-t966d5.md](devices/ffalcon-t966d5.md)）。同样按键对比原桌面（从 Aerial 的原桌面磁贴打开）：Ultra 上 Aerial 顺滑 96–99%、TCL 桌面默认模式 68–84%（长辈模式 61–86%）；MFTR0 上 Aerial 88–97%、PatchWall 80–81%（每帧 p90 42–48 ms）；MT5879 上 TCL 桌面 99%、Aerial 95–99%，都是 60 fps，但 TCL 桌面每帧 p90 18–23 ms（Aerial 7–10 ms）。报告和脚本在本机 `local/reports/perf-2026-12-04/`（不进版本库）。
+- Mac 上 adb 37（homebrew 37.0.0、SDK 37.0.1）启动服务就崩（libunwind，mDNS 模块）：先 `export ADB_MDNS=0`。
+
+## 现状（2026-12-02 发版）
+
+- **2.23（versionCode 176），Lite 1.45（47），2026-12-02 发布**（[v2.23](https://github.com/pengchujin/aerial-tv/releases/tag/v2.23)）：下面 12-02 巡检的 #1882 #1878 #1867 #1855 #1839 和 PR #1859 #1877；Lite 同步了 #1859。三个包签名 e089…6685，standard 单测 299 个、Lite lint 通过。两台装正式包回归：小米 MFTR0（install-multiple + 31.dm，speed-profile / install-dm）selftest 守护、主页键从设置 0.3 s、8 个信号源逐个打开；TCL（`BUILD=1 install.sh guard`：adb 安装 `INSTALL_FAILED_VERIFICATION_FAILURE` 后自动走多屏互动，截图确认焦点在「同意」后确定，装完 speed）selftest 守护、主页键从浏览器 0.3 s（这次没有 11-30 那种装完后 5 s 的慢）、7 个信号源，两个 walleve 服务、AerialDream 屏保、开机进入两项、`APP_AUTO_START`、用量统计都不变。官网已部署：两个域名 `/download/version.txt`=v2.23，notes.json 第一条 2.23，三个 APK 字节数和 Release 一致（standard 3248376、guard 3248358、lite 1013635），官网 `selftest.sh` 是新版，`/diag/aerial-710.apk` 还在。#1882 #1878 #1867 #1855 #1839 贴了发布链接（`local/triage/release-2.23-posts.py`），issue 留着等确认。两台现在装的是正式包 2.23（176），**下次发版 versionCode ≥ 177，Lite ≥ 48**。
+
+## 现状（2026-12-02）
+
+- **2026-12-02 全量巡检**（记录 `local/triage/2026-12-02-full.md`，回复 `replies-2026-12-02.py`，发出 `posted-2026-12-02.txt`，54 条）：352 issue / 75 PR，新 issue 30 个（#1855–#1884）、新 PR 2 个（#1859 #1877）、有新回复 14 个，逐个读过（含 #1775 black.txt、#1821 两份诊断、#1864 diag_volume、#1854 截图）。关了 27 个：#1842 用户解决，#1873 重复，#1861 #1863 #1868 进机型表，#1872 功能已有，#1871（改包名 + pm block）#1876（推 APK 装别的 App）和原则冲突，#1810 #1781 #1693 #1865 固件限制，#1881 实测报告，13 个十天没回音（#1630 #1631 #1663 #1667 #1669 #1670 #1553 #1629 #1656 #1661 #1668 #1681 #1683）。复查（`raw-2026-12-02b`）没有新的。改动（每个一个提交，已随 2.23 发布）：
+  - **#1882 小米 MFTR0（安卓 11）接 Xbox 手柄，在 Aerial 首页按手柄键 system_server 卡死重启**（6fdfb4e）：#774 只管「别的 App 在前台」；小米输入栈上接着手柄就不过滤（`padHang`，同 `mouseHang`）。**没有手柄、我们的 MFTR0 是安卓 14，没真机复现**。
+  - **#1878 TCL BeyondTV4（安卓 11，R51MT02）信号源不切**（0a23da2）：播放器读 `targetSource`（`HDMI1`/`DTV`/`AV1`），`tclIntent` 同时带上。我们的 TCL MT5879 回归 7 个信号源都切到对应口；BeyondTV4 没真机。
+  - **#1867 极米 Halo 海外版每次启动 1 s 崩**（77e9c61）：`com.xgimi.gmpf.api.DisplayManager` 的 native 初始化在 SELinux 拒绝后空指针；只在装有 `com.xgimi.home` / `com.android.newsettings` 的 GMUI 固件上碰它（`SystemProbe.xgimiGmui`，`noteXgimiFirmware` 在 MainActivity 和 Brightness 里设）。没有极米，没真机验证。
+  - **#1855 酷开 8A001_J3 开机 App 被反复打开**（b251ef2）：`bootTargetCovered` 一次打开最多补开一次，打开后见过按键不补开。单测 `BootOpenReopenTest`；没真机复现。
+  - **#1839 TCL V751 `guard_off_in_standby` 唤醒停在 TCL 桌面**（2fca37e）：守护为待机退出时记下首页是否在前台（`steppedOutFromHome`），唤醒加回后不走「留着」那条。真待机远程唤醒不了，**没真机验证**。报告人的第二贴（遥控器真按待机时 SCREEN_OFF 那段没跑到、守护没退出）没改，已请他看待机时进程状态。
+  - PR：合 #1859（MFFU0 电视商城进 `UNLISTED_ENTRIES`，Lite 同步）、#1877（流畅效果下照片屏保不做 Ken Burns；Lite 版本来就这样，不用移植）。
+  - 文档（5e1ce14 等）：README 中英加 TX9S / S905L3A 盒子、极米 H6 高亮定焦版、极米 Halo；skyworth-coocaa.md 加 7T647_A4H（`secure reject_install_apps` 里写着 Aerial、开机广播不投递、后台 10 s 被清）、飞利浦 8S89A（开机停在信号源页）、8A001_J3；新建 `xgimi-halo.md`、`tcl-beyondtv4.md`；ARCHITECTURE 记 #1882 #1855 #1839。
+- 验证：standard 单测 299 个全过、Lite lint 通过；测试包 versionCode 175（versionName 2.22-test，**未提交**，已改回 174），三个包签名 e089…6685。小米 MFTR0（install-multiple + 31.dm，speed-profile / install-dm）selftest 守护、主页键从设置 0.3 s、8 个信号源逐个打开；照片屏保进出录屏 362 帧、最暗 114.7、无黑帧；效果临时切「流畅」看 PR #1877：屏保 10 s 内 0 帧，切回「完整」604 帧（已改回 full）；应用列表 25 个正常加载（这台的电视商城本来就带 MAIN + LAUNCHER）。TCL（`tcast-push.py`，截图确认焦点在「同意」后确定，compile speed）selftest 守护、主页键从浏览器 0.3 s、7 个信号源截图都是对应的口（HDMI1 / HDMI2 / 电视 / AV），两个 walleve 服务、AerialDream 屏保、开机进入两项和 `APP_AUTO_START` 不变。
+- **TCL 系统屏保进入时有 8–10 s 只有时钟的黑底**：两次录屏都这样，Aerial 日志 `wallpaper film: no frame in time` / `failed (ERROR_CODE_TIMEOUT)`，dream 的 4K HEVC 解码器起来了但首帧慢（首页影片壁纸让出解码器那一下）。dream / 壁纸代码这轮没改（v2.22 以来只动了 Screensaver.kt 的照片屏保），所以不是这轮引入的；11-30 那次录屏没看到，原因没查，下次先在正式包上复现再看。
+- 测试环境：SDK adb 起的 5038 服务每条命令结束就退了，这次直接用 5037（`ADB_MDNS_AUTO_CONNECT=0`），两台都连得上。小米 MFTR0 现在 `keep_adb=false`（TVS.md 写的是 true，测试没动它；12-04 已查明并修复，见机型笔记「ADB 会被关闭」）。另一个会话在改 `docs/devices/tcl-mt5879-cn.md`（#1772 那段）并在仓库根目录留了 `aerial-selftest-*`，没碰、没提交；本轮 selftest 都在 `/tmp` 下跑。
+- 测试时改过、已改回：小米的「效果」（full → lite → full）。两台现在装的是测试包 175，**下次发版 versionCode ≥ 176**（TCL 多屏互动要更大），Lite 随 PR #1859 改了 `lite/.../Apps.kt`，发版时 Lite 也要加 1（≥ 47）。
+- 等回复：#1883 #1880 #1879 #1874 #1870 #1866 #1862 #1857 #1854 #1838 #1821 #1803 #1775 #1864 #1800，以及发版后 #1882 #1878 #1867 #1855 #1839 确认。等户主：酷开按型号内置 `filterHomeAlways`（#1731 #1836 #1546，#1731 报告人实测从 App 按主页键会困在酷开桌面 7–20 s）、#1849 / #1600 开机强制回 Aerial、#1786 海尔测试包。
+
+## 现状（2026-11-30）
+
+- **2.22（versionCode 174），Lite 1.44（46），2026-11-30 发布**（[v2.22](https://github.com/pengchujin/aerial-tv/releases/tag/v2.22)）：下面 11-30 的 #1798 #1845 和 11-28 的 #1826 #1829 #1821 #1799；Lite 同步了 #1826 #1829。三个包签名 e089…6685，standard 单测 292 个、Lite lint 通过。两台装正式包回归：小米 MFTR0（install-multiple + 31.dm，speed-profile / install-dm）selftest 守护、主页键从设置 0.5 s、8 个信号源；TCL（`install.sh guard`：adb 安装 `INSTALL_FAILED_VERIFICATION_FAILURE` 后自动走多屏互动，截图确认焦点在「同意」后确定，compile speed）selftest 守护、7 个信号源，两个 walleve 服务、AerialDream 屏保、开机进入和 `APP_AUTO_START` 不变。**TCL 主页键装完后连续三次 4.6–5.3 s**（1.97、2.11 记过的「install.sh 之后慢」，这次不止第一次）；在无障碍列表里把守护摘掉再加回（原值写回，walleve 两项不动）后 0.2 s。同一份代码的 173 测试包用 `tcast-push.py` 装是 0.2 s，所以不是 #1798 的改动造成的，原因仍没找到。官网已部署：两个域名 `/download/version.txt`=v2.22，notes.json 第一条 2.22，三个 APK 字节数和 Release 一致（standard 3247823、guard 3247704、lite 1013585），官网 `selftest.sh` 是新版，`/diag/aerial-710.apk` 还在。#1798 #1845 #1826 #1829 #1821 #1799 贴了发布链接（`local/triage/release-2.22-posts.py`），issue 留着等确认。两台现在装的是正式包 2.22（174），**下次发版 versionCode ≥ 175，Lite ≥ 47**。
+
+- **2026-11-30 全量巡检**（记录 `local/triage/2026-11-30-full.md`，回复 `replies-2026-11-30.py`，发出 `posted-2026-11-30.txt`，48 条）：345 issue / 73 PR，新 issue 25 个（#1830–#1854，没有新 PR）、有新回复 13 个，逐个读过（含 #1798 两份附件日志）；补回上轮漏掉的 #1800。关了 18 个：#1852 解释（standard 有 HOME），#1830 #1847 #1850 进机型表，#1848 记进创维笔记，#1835 功能已有，12 个十天没回音（#1580 #1612 #1616 #1617 #1622 #1552 #1625 #1626 #1635 #1636 #1638 #1639）。复查（`raw-2026-11-30b`）没有新的。改动（每个一个提交，已随 2.22 发布）：
+  - **#1798 SHIELD 双击主页键后落到原厂桌面**（01ad008）：附件日志：第二下打开 SystemUI 最近任务后，前台不是 Aerial 也不是原桌面、又连着手柄，`padGame` 让过滤在主页键抬起前 16 ms 停掉，抬起交给系统，0.3 s 后系统起 tvlauncher；原桌面上来离上次拉回不到 1 秒，复查时最后一个窗口是 SystemUI，被当成「用户开了 App」没拉回。现在主页键按下未抬起时手柄也不停过滤（`homeStillDown`），复查只认能启动的 App（`isApp`）。**没有 SHIELD，没真机验证**；两台电视回归正常。
+  - **#1845 `selftest.sh` 误报**（1bedb2a）：`fg()` 取第一行 `mCurrentFocus=`，酷开 7S72_A4 第一段是 null → 取 `mCurrentFocus=Window`。两台电视和假输出验证。官网脚本发版部署后才更新。
+  - 文档（a979ae3）：README 中英加华为 Vision 86 KEPL-280D（并改「不支持」一行：带安卓兼容的 HarmonyOS 4 能用）、海信 Hi3751V551 安卓 5.1.1、海信 MT9653 02.02.70.01；skyworth-coocaa.md 加 7S72_A4 SkyLowMem 后台强停第三方、7S77_M2 开机被盒子 CEC 切走、7T633 `boot_start_tv_source` 各值、6H70_M9S 无锚点重测；adapt.md 中英加「开 filterHomeAlways 前先确认进程活着」。
+  - 问题模板（074440a）：版本在「个性化 → 关于 Aerial」，不在控制中心右下角（2.12 起就不在了）。ARCHITECTURE（355ec9a）记 #1798 两处。
+- **之前的回复模板写错了**：`DIAG` 一直写「控制中心最下面『反馈问题』」，控制中心没有这一项（1741682 去掉了），诊断只在手机页（控制中心 → 个性化 → 扫码 → 最下面「反馈问题」）。#1731 报告人指出，已道歉；`replies-2026-11-30.py` 起改了，以后照抄这份。
+- 验证：standard 单测 292 个全过；测试包 versionCode 173（versionName 2.21-test，**未提交**，已改回 170），签名 e089…6685。小米 MFTR0（install-multiple + 31.dm，speed-profile / install-dm）selftest 守护、主页键从设置 0.3 s、8 个信号源逐个打开，屏保（户主的照片屏保）进出录屏 176 帧、最暗一帧亮度 114.6、无黑帧。TCL（`tcast-push.py`，截图确认焦点在「同意」后确定，compile speed）selftest 守护、主页键从浏览器 0.2 s、7 个信号源，两个 walleve 服务、AerialDream 屏保、开机进入和 `APP_AUTO_START` 不变；屏保进入录屏 18 帧（TCL 的 screenrecord 又只录到少量帧，退出那一下没录到）无黑帧，退出后截图首页正常。
+- #1839 试过的：TCL 上摘掉守护（walleve 两项保留）、打开 TCL 桌面，30 s 后同步适配器把守护加回、`re-enabled ... front com.tcl.cyberui; bringing Aerial back`，Aerial 回到前台；无障碍列表已是原值。真待机（`guard_off_in_standby`）没法远程唤醒，没测；已向报告人要那次唤醒的 `guard:` 日志。
+- 测试环境坑：默认 adb 服务（5037）连两台都 `No route to host`，又有别人的手机插在 USB 上，没杀它；用 SDK 的 adb 起了 5038 端口的服务（`ADB_SERVER_SOCKET=tcp:localhost:5038`，Homebrew 的 adb 37.0.0 起不来，崩在 libunwind）。
+- 测试时改过、已改回：TCL 的 `enabled_accessibility_services`（摘守护后由 Aerial 自己加回，和原值一致）。两台电视的户主设置没动。两台当时装的是测试包 173，现在已装正式版 2.22（174）。
+- 等回复：#1800 #1844 #1841 #1839 #1840 #1836 #1731 #1853 #1834 #1833 #1832 #1831 #1843 #1842 #1838 #1854 #1846 #1851 #1785 #1383 #1781 #1810 #1775 #1693 #1803，以及 11-28 那批。等户主：#1849 / #1600 开机强制回 Aerial 的开关、酷开按型号内置 `filterHomeAlways`（#1836 #1731 #1546），#1786 海尔 TvControlManager 测试包下一轮做。
+
+## 现状（2026-11-28）
+
+- **2026-11-28 全量巡检**（记录 `local/triage/2026-11-28-full.md`，回复 `replies-2026-11-28.py`，发出 `posted-2026-11-28.txt`，45 条）：340 issue / 73 PR，新 issue 27 个（#1811–#1818 是 deepfry666 自己开又自己关的 PR）、有新回复 13 个，逐个读过（含 #1693 kill.zip / skyresource、#1798 #1799 #1801 #1821 附件、#1825 照片）。关了 21 个：#1789 #1782 #1436 #1378 用户确认，#1825 解释（系统天气是旧数据），#1827 #1807 进机型表，#1779 固件限制，#1809 #1757 重复，10 个十天没回音。复查（`raw-2026-11-28b`）没有新的。改动（每个一个提交，已随 2.22 发布）：
+  - **#1826 儿童模式断电重启清零**（fc6d205）：`rollDay` 只认更晚的日期（`KidsTime.isNewDay`，单测），没有时钟电池的电视开机时的旧日期不再清掉用时和休息。Lite 同步。根因是推测，飞利浦没有真机。
+  - **#1829 adopted 存储上的 App 开机后不见**（a3009e1）：MainActivity 在 onCreate 注册 `ACTION_EXTERNAL_APPLICATIONS_AVAILABLE/UNAVAILABLE`，收到就重载。Lite 同步。安卓 9 模拟器上把 App 移到 adopted 虚拟盘、卸载再挂载验证；索尼开机场景没真机。
+  - **#1821 #1757 应用内升级点「完成」后打开别的 App**（924390a）：Aerial 是默认桌面时安装器 / 确认页加 `FLAG_ACTIVITY_TASK_ON_HOME`。**不能对所有电视加**：TCL MT5879（守护接管）上加了以后确认页被压在 Aerial 下面，现在只在 `homeStatus == Default` 时加。TCL 上回归确认页正常弹出、装完回 Aerial；模拟器（Aerial 默认、守护开着）装完落在 Aerial。没有守护、ACTION_VIEW 安装器按「完成」这条（海信 E5K）没复现。
+  - **#1799 守护缺授权却显示正常**（2ee442a）：诊断 Takeover 段在守护开着但缺用量统计 / 通知监听时加 `Home Guard lacks: ...`。模拟器上关掉 usage 验证，已改回 `default`。TCL 上应用内 session 升级前后两项都在（不是升级清的）。
+  - 文档（94c74cb）：README 中英加 TCL 55V2 Pro 固件 20210121（只能装 guard）、创维 8H42_V20；skyworth-coocaa.md 记 7T633 的 `SkyRMService_play` 播放时按名单强停 Aerial 和 `boot_start_tv_source`；xgimi-xk03u / xgimi-h3 记 #1822 #1819 的固件行为。
+- 验证：standard 单测 292 个全过、Lite lint 通过；测试包 versionCode 171 / 172（versionName 2.21-test，**未提交**，已改回 170），签名 e089…6685。TCL（`tcast-push.py`，截图确认焦点在「同意」后确定，compile speed，之后被 `self_compile` 重装成 speed-profile / install-dm）selftest 守护、主页键从浏览器 0.2 s、7 个信号源，屏保进出截图序列正常（screenrecord 在 TCL 上又只录到两种帧）。**小米 MFTR0 没测**：能 ping 通，5555 端口关着（ADB 被关）。
+- 测试坑：`uiautomator dump` 会临时打开它自己的无障碍服务，守护跟着重绑；安装后 2 分钟内重绑会走「升级后重绑」把 Aerial 拉到安装确认框上面。测安装流程时不要用 uiautomator，直接点坐标或用截图。adb 1.0.41（37.0.0）连局域网里别人的手机 TLS 时会崩，`ADB_MDNS_AUTO_CONNECT=0` 再启动。
+- 测试时改过、已改回：模拟器 aerial28 的 `GET_USAGE_STATS`、`REQUEST_INSTALL_PACKAGES` 回到 `default`，装 / 卸 Lite 后默认桌面被重置，已 `set-home-activity` 回 Aerial，adopted 虚拟盘已 forget 并关掉。两台电视的户主设置没动。TCL 当时装的是测试包 172，现在是正式版 2.22。
+- 等回复：#1798 #1810 #1822 #1819 #1804 #1803 #1808 #1797 #1823 #1824 #1806 #1775 #1693 #1786 #1781，以及 #1826 #1829 #1821 #1799 发版后确认。等户主：#32 电视果开 ADB 的办法是否进文档、#1801 国内天气源（同 PR #1749）、PR #1632 #1760 #1749 #1820 #1805（功能轮次）、#1819 开机时更早认出极米选择器。
 
 ## 现状（2026-11-27）
 

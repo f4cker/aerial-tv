@@ -68,6 +68,8 @@ class HomeActivity : Activity(), HomeView.Host {
         AppNames.init(this)
         Weather.init(this)
         Sounds.init(this)
+        // Control Center reads brightness on the main thread: bind Hisense's services ahead of it.
+        VidaaBacklight.warm(this)
         layout = LayoutStore(this)
         migrateOldLayout()
         root = FrameLayout(this)
@@ -84,6 +86,12 @@ class HomeActivity : Activity(), HomeView.Host {
             addAction(Intent.ACTION_PACKAGE_REMOVED)
             addAction(Intent.ACTION_PACKAGE_CHANGED)
             addDataScheme("package")
+        })
+        // Apps on an SD card or adopted storage come and go with it, with no package broadcast
+        // (full app, issue #1829).
+        registerReceiver(packages, IntentFilter().apply {
+            addAction(Intent.ACTION_EXTERNAL_APPLICATIONS_AVAILABLE)
+            addAction(Intent.ACTION_EXTERNAL_APPLICATIONS_UNAVAILABLE)
         })
         @Suppress("DEPRECATION")
         registerReceiver(connectivity, IntentFilter(ConnectivityManager.CONNECTIVITY_ACTION))

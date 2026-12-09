@@ -24,6 +24,8 @@ import androidx.core.content.edit
 import app.orchard.tv.BuildConfig
 import app.orchard.tv.guard.GuardSetup
 import app.orchard.tv.system.DiagLog
+import app.orchard.tv.system.HomeStatus
+import app.orchard.tv.system.SystemProbe
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -178,10 +180,26 @@ object Updates {
         c.readTimeout = 10_000
         accept?.let { c.setRequestProperty("Accept", it) }
         return try {
-            c.inputStream.use { it.readBytes().decodeToString() }
+            c.inputStream.use { readBounded(it, MAX_TEXT_BYTES).decodeToString() }
         } finally {
             c.disconnect()
         }
+    }
+
+    private const val MAX_TEXT_BYTES = 512 * 1024
+
+    private fun readBounded(input: java.io.InputStream, maxBytes: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(8 * 1024)
+        var total = 0
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            total += n
+            if (total > maxBytes) error("response exceeded $maxBytes bytes")
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
     }
 
     // ---- Installing the new version from Control Center ----
@@ -270,7 +288,7 @@ object Updates {
                 install = Install.Failed(failure)
                 return@launch
             }
-            val opened = if (Build.VERSION.SDK_INT >= 28) installBySession(app, file) else openInstaller(context, app, file)
+            val opened = if (Build.VERSION.SDK_INT >= 28) installBySessionAsync(app, file) else openInstaller(context, app, file)
             if (!opened) install = Install.Failed(Failure.Blocked)
         }
     }
@@ -290,15 +308,29 @@ object Updates {
      * Should a firmware refuse the metadata, the APK alone once more ([withDm]).
      */
     @RequiresApi(28)
+    private suspend fun installBySessionAsync(app: Context, file: File, withDm: Boolean = true): Boolean = runCatching {
+        val (id, dmSize) = withContext(Dispatchers.IO) {
+            val dm = if (withDm) dexMetadata(file) else null
+            val sessionId = commitSession(app, file, dm, Intent(app, UpdateResult::class.java).putExtra(EXTRA_WITH_DM, dm != null))
+            sessionId to dm?.size
+        }
+        finishSessionCommit(app, file, id, dmSize)
+        true
+    }.getOrElse {
+        if (withDm) {
+            Log.w(TAG, "install session with dex metadata failed; without it", it)
+            installBySessionAsync(app, file, withDm = false)
+        } else {
+            Log.w(TAG, "no install session; opening the installer", it)
+            openInstaller(app, app, file)
+        }
+    }
+
+    @RequiresApi(28)
     private fun installBySession(app: Context, file: File, withDm: Boolean = true): Boolean = runCatching {
         val dm = if (withDm) dexMetadata(file) else null
         val id = commitSession(app, file, dm, Intent(app, UpdateResult::class.java).putExtra(EXTRA_WITH_DM, dm != null))
-        Log.i(TAG, "install session $id committed for ${file.length()} bytes, dex metadata ${dm?.size ?: "none"}")
-        DiagLog.i("update: session $id, dex metadata ${dm?.size ?: "none"}")
-        // Hisense VIDAA_TV / MT9655 (Android 14, #1162) also accepts sessions without answering.
-        // Silent updates need time to install and compile, not the short confirmation deadline.
-        val timeout = if (mayInstallSilently(app)) SILENT_INSTALL_TIMEOUT_MS else ANSWER_TIMEOUT_MS
-        awaitSession(app, id, timeout, "no answer from session $id")
+        finishSessionCommit(app, file, id, dm?.size)
         true
     }.getOrElse {
         if (withDm) {
@@ -308,6 +340,15 @@ object Updates {
             Log.w(TAG, "no install session; opening the installer", it)
             openInstaller(app, app, file)
         }
+    }
+
+    private fun finishSessionCommit(app: Context, file: File, id: Int, dmSize: Int?) {
+        Log.i(TAG, "install session $id committed for ${file.length()} bytes, dex metadata ${dmSize ?: "none"}")
+        DiagLog.i("update: session $id, dex metadata ${dmSize ?: "none"}")
+        // Hisense VIDAA_TV / MT9655 (Android 14, #1162) also accepts sessions without answering.
+        // Silent updates need time to install and compile, not the short confirmation deadline.
+        val timeout = if (mayInstallSilently(app)) SILENT_INSTALL_TIMEOUT_MS else ANSWER_TIMEOUT_MS
+        awaitSession(app, id, timeout, "no answer from session $id")
     }
 
     /**
@@ -503,7 +544,14 @@ object Updates {
                     Build.VERSION.SDK_INT >= 28 && file.isFile
                 ) {
                     Log.w(TAG, "install session refused the dex metadata ($message); without it")
-                    if (installBySession(app, file, withDm = false)) return
+                    scope.launch {
+                        if (!installBySessionAsync(app, file, withDm = false)) {
+                            Log.w(TAG, "install session without dex metadata failed; opening the installer")
+                            DiagLog.i("update: session without dm failed; installer")
+                            if (!file.isFile || !openInstaller(app, app, file)) install = Install.Failed(Failure.Blocked)
+                        }
+                    }
+                    return
                 }
                 Log.w(TAG, "install session failed ($status, $message); opening the installer")
                 DiagLog.i("update: session failed ($status, $message); installer")
@@ -513,7 +561,7 @@ object Updates {
     }
 
     private fun openConfirmation(app: Context, id: Int, confirm: Intent) {
-        runCatching { app.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onSuccess {
+        runCatching { app.startActivity(confirm.addFlags(installerFlags(app))) }.onSuccess {
             DiagLog.i("update: session $id asks to confirm; page started")
             awaitSession(app, id, CONFIRM_TIMEOUT_MS, "confirmation page of session $id did not come up", confirmation = true)
         }.onFailure {
@@ -534,7 +582,7 @@ object Updates {
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION && !auto) {
             @Suppress("DEPRECATION")
             val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
-            if (confirm != null && runCatching { app.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess) return
+            if (confirm != null && runCatching { app.startActivity(confirm.addFlags(installerFlags(app))) }.isSuccess) return
         }
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION && id >= 0) runCatching { app.packageManager.packageInstaller.abandonSession(id) }
         val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
@@ -648,7 +696,11 @@ object Updates {
         LegacyUpdateTls.configure(appContext, c)
         c.connectTimeout = 10_000
         c.readTimeout = 20_000
-        if (from > 0) c.setRequestProperty("Range", "bytes=$from-")
+        val validator = partValidator[part.path]
+        if (from > 0) {
+            c.setRequestProperty("Range", "bytes=$from-")
+            if (validator != null) c.setRequestProperty("If-Range", validator)
+        }
         // A throttled route can keep the TLS handshake up and deliver a byte now and then, so no
         // read() ever blocks long enough to time out and the progress bar sits at 0% for good
         // (issue #390, FFALCON/TCL on China Unicom). So the bytes are counted, not each read timed.
@@ -656,9 +708,16 @@ object Updates {
         var windowFrom = 0L
         try {
             val code = c.responseCode
+            if (code == 416) {
+                part.delete()
+                partValidator.remove(part.path)
+                error("HTTP 416")
+            }
             // A server that ignores the range sends it all again: start over.
             val append = from > 0 && code == HttpURLConnection.HTTP_PARTIAL
             if (code != HttpURLConnection.HTTP_OK && !append) error("HTTP $code")
+            val tag = c.getHeaderField("ETag") ?: c.getHeaderField("Last-Modified")
+            if (tag != null) partValidator[part.path] = tag else if (!append) partValidator.remove(part.path)
             val length = c.contentLength.toLong()
             val total = if (length < 0) -1L else if (append) from + length else length
             var done = if (append) from else 0L
@@ -701,17 +760,21 @@ object Updates {
         return info.takeIf { it.packageName == context.packageName }
     }
 
-    /** Whether [apk] is signed like this copy. If the archive's signers cannot be read, the installer decides. */
+    private val partValidator = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** Whether [apk] is signed like this copy. Fails closed when signers cannot be read. */
     @Suppress("DEPRECATION")
-    private fun sameSigner(context: Context, apk: PackageInfo): Boolean {
+    internal fun sameSigner(context: Context, apk: PackageInfo): Boolean {
         val pm = context.packageManager
         fun signers(info: PackageInfo?): Set<String>? {
-            val sigs = if (Build.VERSION.SDK_INT >= 28) info?.signingInfo?.apkContentsSigners else info?.signatures
+            val sigs = if (Build.VERSION.SDK_INT >= 28) {
+                info?.signingInfo?.let { si -> si.apkContentsSigners?.takeIf { it.isNotEmpty() } ?: si.signingCertificateHistory }
+            } else info?.signatures
             return sigs?.takeIf { it.isNotEmpty() }?.map { it.toCharsString() }?.toSet()
         }
-        val theirs = signers(apk) ?: return true
+        val theirs = signers(apk) ?: return false
         val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
-        val ours = signers(runCatching { pm.getPackageInfo(context.packageName, flags) }.getOrNull()) ?: return true
+        val ours = signers(runCatching { pm.getPackageInfo(context.packageName, flags) }.getOrNull()) ?: return false
         return theirs == ours
     }
 
@@ -719,12 +782,32 @@ object Updates {
     private fun versionCode(info: PackageInfo): Long =
         if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
 
+    /**
+     * The installer's pages in a task of their own that goes back to Home when it ends, where Aerial
+     * is the default Home. The update closes Aerial, so its task is gone by the time the installer's
+     * "Done" is pressed, and Android then showed whatever app was used before: TizenTube, an input,
+     * another app on a Hisense E5K with Aerial its Home and no Home Guard (issues #1821 #1757).
+     * Not where another launcher is Home: there the flag brought the stock launcher up under the
+     * confirmation page, Home Guard put Aerial back over both, and the page was hidden behind it
+     * (TCL MT5879, 2026-11-28, self compile's confirmation).
+     */
+    private fun installerFlags(context: Context): Int =
+        if (SystemProbe.homeStatus(context) == HomeStatus.Default) Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_TASK_ON_HOME
+        else Intent.FLAG_ACTIVITY_NEW_TASK
+
     private fun openInstaller(context: Context, app: Context, file: File): Boolean {
+        if (Build.VERSION.SDK_INT < 24) {
+            val checked = verify(app, file)
+            if (checked == null || !sameSigner(app, checked)) {
+                Log.w(TAG, "external update APK failed re-verification before install")
+                return false
+            }
+        }
         val uri = if (Build.VERSION.SDK_INT >= 24) FileProvider.getUriForFile(app, "${app.packageName}.files", file)
         else Uri.fromFile(file)
         val intent = Intent(Intent.ACTION_VIEW)
             .setDataAndType(uri, "application/vnd.android.package-archive")
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or installerFlags(app))
         return try {
             GuardSetup.noteInstallerOpened(app)
             context.startActivity(intent)

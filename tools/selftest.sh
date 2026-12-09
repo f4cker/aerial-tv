@@ -44,7 +44,9 @@ config() { sh_ am broadcast -a app.orchard.tv.CONFIG -n "$PKG/.guard.ConfigRecei
 fg() {
   local d w
   d=$(sh_ dumpsys window)
-  w=$(printf '%s\n' "$d" | grep -m1 "mCurrentFocus=" | grep -oE ' [A-Za-z0-9_.]+/' | head -n1 | tr -d ' /')
+  # A window, not the first line: Coocaa 7S72_A4 (Android 8) prints two displays' focus, the first
+  # "mCurrentFocus=null" with its launcher as mFocusedApp, and Aerial in front read as a FAIL (#1845).
+  w=$(printf '%s\n' "$d" | grep -m1 "mCurrentFocus=Window" | grep -oE ' [A-Za-z0-9_.]+/' | head -n1 | tr -d ' /')
   [ -n "$w" ] || w=$(printf '%s\n' "$d" | grep -m1 "mFocusedApp=" | grep -oE ' [A-Za-z0-9_.]+/' | head -n1 | tr -d ' /')
   printf '%s' "$w"
 }
@@ -100,7 +102,12 @@ fi
 # What Aerial needs to switch Home Guard on itself; an APK installed without install.sh has neither
 # (issue #853), and Android 13+ restricts one installed from a file (issues #811 #829).
 if [ "${HOME_TO%%/*}" != "$PKG" ] && [ "${BOUND:-0}" -eq 0 ]; then
-  sh_ dumpsys package "$PKG" | grep -q "WRITE_SECURE_SETTINGS: granted=true" ||
+  # Android 6+ prints "…WRITE_SECURE_SETTINGS: granted=true"; 5.x lists the name under
+  # grantedPermissions instead, and the check said "not granted" there (Skyworth 8H29_V30, #1904).
+  sh_ dumpsys package "$PKG" | awk '/WRITE_SECURE_SETTINGS: granted=true/ { ok = 1 }
+      /grantedPermissions:/ { list = 1; next }
+      list && /^ *[a-z][A-Za-z0-9_.]*$/ { if ($1 == "android.permission.WRITE_SECURE_SETTINGS") ok = 1; next }
+      { list = 0 } END { exit !ok }' ||
     echo "  (WRITE_SECURE_SETTINGS is not granted: run install.sh repair, or the pm grant line of the install steps)"
   sh_ appops get "$PKG" ACCESS_RESTRICTED_SETTINGS | grep -q -E "deny|ignore" &&
     echo "  (ACCESS_RESTRICTED_SETTINGS is denied: adb shell appops set $PKG ACCESS_RESTRICTED_SETTINGS allow)"
