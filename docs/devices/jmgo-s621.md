@@ -18,6 +18,12 @@
 
 wzpan 的 `skyworth-home-task` 分支在「Aerial 是系统默认桌面」时改用 HOME 方式拉起；坚果上 Aerial 不是系统默认桌面（被 JmgoWmHook 改回），所以那个条件覆盖不到这台。
 
+## 坚果 N1 Air 四代旗舰版 K637CN（安卓 13，固件 1.1.31.15，#1924，报告人实测）
+
+同一个现象：`am start -n app.orchard.tv/.MainActivity`（LAUNCHER）进 `type=standard`，窗口画完、有 1920×1080 缓冲，SurfaceFlinger 里 VisibleRegion 为 0、没有输出层；`am start -a MAIN -c HOME -p app.orchard.tv -f 0x10200000` 进 `type=home`，画面正常。完整重启后守护绑定、Aerial 在前台但不可见。
+
+main（2026-12-08，未发版）：`MainActivity.jmgoHidesStandardTasks` —— 安卓 13 及以上、装有 `com.jmgo.launcher` 时，`bringBackIntent` 一律用 HOME intent（只设包名），不要求 Aerial 是系统桌面（JmgoWmHook 每次把坚果桌面设回首选）。开机、守护拉回、复活都走它；从坚果桌面点 Aerial 图标建出 standard 任务时，`reopenAsHome` 以 HOME 方式重开并关掉那个任务。报告人的补丁按型号和固件号写死，没合。没在坚果真机上验证。
+
 ## 用户的变通办法（不在 Aerial 里）
 
 报告人自己写了一个辅助应用：开机、通知监听被重新绑定（关机再开机后唯一可靠的入口）、亮屏时，检查守护有没有绑定（没绑就用 hippo 广播关开一次），前台是坚果桌面或 Aerial 时以 HOME 方式启动 Aerial。实测 adb 重启、遥控器关机再开机、断电上电都直接进 Aerial。依赖坚果未公开的广播，固件升级后可能变。
@@ -33,3 +39,18 @@ wzpan 的 `skyworth-home-task` 分支在「Aerial 是系统默认桌面」时改
 - 固件自己的入口：`com.jmgo.tv/.MainActivity` 带 `inputSrc=HDMI2`，再由不导出的 `TvActivity` 绑定 CEC 子输入出图；`TvActivity` 已经在跑时，广播 `com.jmgo.select.source`（`com.jmgo.select.sourcename=HDMI2`）也能切。
 - 2026-11-12 main：MediaTek 的 HDMI 口在 passthrough 打不开时走 `com.jmgo.tv/.MainActivity` + `inputSrc`（端口号取固件标签里的数字，没有就按 HW5 = HDMI 1）；这个 Activity 也是 HOME 候选，从磁贴 / 控制中心打开时记为「有意打开原桌面」，守护不拉回。没在 H931 上验证。
 
+## Aerial 自己发 hippo 广播（main，2026-12-04，未发版）
+
+坚果 m7642（`m7642_JmGO_H800`，安卓 9，#1888）和 S621 一样：Aerial 写 `enabled_accessibility_services` 被固件丢掉（日志 `mutateSecureSetting disable modify enabled_accessibility_services: app.orchard.tv`，App 这边没有异常），待机唤醒后守护还在列表里但不绑定；只发 `enabled true` 没用，先 `false` 再 `true` 才重新绑定（报告人 adb 实测）。
+
+`GuardSetup` 现在在装有 `com.jmgo.hippo` 时：
+- `rebindIfStalled`（守护在列表里、没在跑）：先发 `enabled false`，1.5 秒后发 `enabled true`，不再写设置。
+- `ensureEnabled`（守护不在列表里，且有 `WRITE_SECURE_SETTINGS`）：写完读回，还是没有就发 `enabled true`。微果 VIMGO C1 Pro（#1887）上以前因为写不进去，每 30–60 秒打一次「turned it back on」，这样也会停下。
+
+广播：`action.jmgo.request.accessibility.service`，`setPackage("com.jmgo.hippo")`，`compontentNameStr`（坚果接口原样的拼写）= `app.orchard.tv/app.orchard.tv.guard.HomeGuardService`，`enabled` 布尔。触发点沿用原来的：通知监听重绑（RevivalListener）、同步框架（RevivalSync，任何设置写入后约 30 秒）、Aerial 首页 onStart 后 5 秒。所以唤醒后要等其中一个来，不是亮屏立刻。**手上没有坚果，没真机验证**；我们的两台电视没有 hippo，这条路不走。
+
+## 微果 VIMGO C1 Pro（mt5862 / MT9269，安卓 9，DLP，#1887，报告人 Agent 实测）
+
+- `screen_brightness` 写得进去，画面不变：唯一的背光节点 `/sys/class/backlight/backlight` 是开关（`max_brightness=1`）。真正的亮度是坚果中间件的光机亮度（`jmgomiddle-01` 服务、`com.jmgo.middleware.projector.JmGODlpManager`）。`devices.json` 给 `VIMGO` 加了 `ignoresScreenBrightness`，亮度行改为打开电视设置（这台没有单独的图像设置页，落在设置首页）。
+- 光机亮度的 binder 接口（#1067 S621 上是 `set(512, 值)`）事务号随固件可能不同，没核实前不调。
+- 守护同上（hippo）。

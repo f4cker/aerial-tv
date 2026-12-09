@@ -54,6 +54,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Rect
+import app.orchard.tv.ui.components.frozenDisplay
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
@@ -510,16 +511,17 @@ fun HomeScreen(
         if (stillSaver != null) {
             saverPush.snapTo(0f)
             saverImage = withContext(Dispatchers.Default) {
-                Wallpapers.picture(stillSaver, Wallpapers.screenW, Wallpapers.screenH)?.asImageBitmap()
+                Wallpapers.picture(stillSaver, Wallpapers.screenW, Wallpapers.screenH)?.frozenDisplay()?.asImageBitmap()
             } ?: return@LaunchedEffect
             coroutineScope {
-                val pushing = if (reduced) null else launch { drawIn(saverPush) }
+                val pushing = if (reduced || AerialSettings.lite) null else launch { drawIn(saverPush) }
                 launch { saverReveal.animateTo(1f, tween(1800, easing = Motion.EaseInOut)) }
-                // Covered by the next photo: nothing of it shows, so it stops drawing.
+                // Covered by the next photo: nothing of it shows, so it stops drawing and drops the bitmap.
                 snapshotFlow { stillCarry?.covered == true }.first { it }
                 pushing?.cancel()
                 saverReveal.snapTo(0f)
                 saverPush.snapTo(0f)
+                saverImage = null
             }
         } else if (saverImage != null) {
             // Back to Home: the picture settles back as the shading returns.
@@ -531,6 +533,21 @@ fun HomeScreen(
         }
     }
     val carrying = filmSaver || stillSaver != null
+    // When a full-screen opaque screensaver covers Home (after its fade-in, or once PhotoSaver's
+    // second slide covers Home's carried photo), Home skips drawing completely to prevent 100%
+    // occluded overdraw on every screensaver frame.
+    var saverOpaque by remember { mutableStateOf(false) }
+    LaunchedEffect(vm.screensaverVisible, carrying, stillCarry?.covered) {
+        saverOpaque = when {
+            !vm.screensaverVisible -> false
+            stillCarry != null -> stillCarry.covered
+            carrying -> false
+            else -> {
+                delay(1_100)
+                true
+            }
+        }
+    }
     val toSaver = remember { Animatable(0f) }
     LaunchedEffect(carrying) {
         when {
@@ -937,9 +954,9 @@ fun HomeScreen(
                 // While moving an app, a tap on empty space ends the move, as OK does.
                 .pointerInput(Unit) { detectTapGestures { if (movingNow != null) vm.endMove() } }
                 .graphicsLayer {
-                    // Under the frost once it is whole, Home is not drawn at all: on MFTR0 the
-                    // picture, plate and tiles cost the GPU as much again as the panel over them.
-                    alpha = if (backdropFrost > 0.999f || homeShot != null) 0f else 1f
+                    // Under the frost or an opaque screensaver, Home is not drawn at all: on MFTR0
+                    // drawing the occluded backdrop, plate and tiles underneath PhotoSaver doubled GPU cost.
+                    alpha = if (backdropFrost > 0.999f || homeShot != null || saverOpaque) 0f else 1f
                 }
                 // Recorded while Control Center is open, for the picture that stands in for Home.
                 .drawWithContent {
@@ -1041,7 +1058,8 @@ fun HomeScreen(
                             // Chinese, the icon and the shadows above and below it were cut off (#727).
                             .graphicsLayer {
                                 // A top shelf takes the clock's place; the time goes into the pill.
-                                alpha = (1f - (scroll.value / collapsePx * 1.6f).coerceIn(0f, 1f)) * (1f - shelfIn.value)
+                                alpha = if (stillCarry?.covered == true) 0f
+                                else (1f - (scroll.value / collapsePx * 1.6f).coerceIn(0f, 1f)) * (1f - shelfIn.value)
                                 compositingStrategy = CompositingStrategy.ModulateAlpha
                             },
                         toSaver = { clockToSaver.value },
@@ -1055,7 +1073,7 @@ fun HomeScreen(
                             .diagLayer("clock")
                             .padding(start = metrics.margin, top = 28.dp)
                             .graphicsLayer {
-                                alpha = 1f - (scroll.value / collapsePx * 1.6f).coerceIn(0f, 1f)
+                                alpha = if (stillCarry?.covered == true) 0f else 1f - (scroll.value / collapsePx * 1.6f).coerceIn(0f, 1f)
                                 compositingStrategy = CompositingStrategy.ModulateAlpha
                             },
                         toSaver = { toSaver.value },
@@ -1181,7 +1199,8 @@ fun HomeScreen(
                             spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
                             label = "slot",
                         )
-                        val saverFade = { ((toSaver.value - 0.05f * (index % columns)) / 0.6f).coerceIn(0f, 1f) }
+                        val col = index % columns
+                        val saverFade = remember(col) { { ((toSaver.value - 0.05f * col) / 0.6f).coerceIn(0f, 1f) } }
                         AppTile(
                             app = app,
                             width = metrics.tileW,
