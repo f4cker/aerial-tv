@@ -21,7 +21,7 @@
 1. 改 `app/build.gradle.kts` 的 `versionName`（`<上游版本>-flick.N`，如 `2.27-flick.N`）和 `versionCode`（加 1），本地跑 `./gradlew :app:testStandardDebugUnitTest :app:assembleStandardRelease :app:assembleGuardRelease`。
 2. 用 Flick 发布证书给两个 APK 重新签名（zipalign + apksigner），核对证书 SHA-256，命名为 `aerial-standard.apk`、`aerial-guard.apk`。
 3. 在模拟器或电视上装签好的包验证（`adb install -r`，不卸载、不清数据）。
-4. `gh release create v<上游版本>-flick.N --repo f4cker/aerial-tv`（写好说明）上传两个 APK 和 `version.txt`（只有版本号，如 `2.27-flick.1`）。
+4. `gh release create v2.27-flick.N --repo f4cker/aerial-tv`（tag 跟 versionName 走，写好说明）上传两个 APK 和 `version.txt`（只有版本号，如 `2.27-flick.1`）。
 5. Release 建好后生成 `notes.json`（`gh api 'repos/f4cker/aerial-tv/releases?per_page=12' | python3 tools/release-notes.py`，这样含新版本的说明）和 `SHA256SUMS`（`shasum -a 256 aerial-standard.apk aerial-guard.apk version.txt notes.json`），`gh release upload` 补上，确认它是 latest。电视的升级页读的就是这五个附件。
 
 ## 现状（2026-12-08 下午，2.27 发版）
